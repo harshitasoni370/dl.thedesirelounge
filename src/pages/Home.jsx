@@ -74,9 +74,7 @@ export default function Home() {
 
               <a
                 className="lounge-card"
-                href="https://wa.me/971509002202?text=Hi%2C%20I%27d%20like%20the%20Wi-Fi%20details"
-                target="_blank"
-                rel="noopener noreferrer"
+                href="/free-wifi"
               >
                 <span className="lounge-card__icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">

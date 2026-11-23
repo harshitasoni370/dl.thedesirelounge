@@ -38,33 +38,47 @@ function withTimeout(signal, timeoutMs) {
 async function readJson(response, url) {
   const contentType = response.headers.get("content-type") || "";
   const text = await response.text();
+  const looksLikeHtml = /^\s*<(!doctype|html)/i.test(text);
+  const displayUrl = url.split("?")[0];
 
-  if (!contentType.includes("json")) {
-    const looksLikeHtml = /^\s*<(!doctype|html)/i.test(text);
+  if (!response.ok) {
+    let responseMessage = text.slice(0, 300);
+    try {
+      const payload = JSON.parse(text);
+      if (payload && typeof payload === "object") {
+        const detail = [payload.message, payload.title, payload.error].find(
+          (value) => typeof value === "string" && value.trim(),
+        );
+        if (detail) responseMessage = detail.slice(0, 300);
+      }
+    } catch {
+      if (looksLikeHtml) responseMessage = "The API returned an HTML error page.";
+    }
+
+    const message = response.status === 415
+      ? "The Custom Moments API requires a request body, but browsers cannot send a body with GET. The backend must accept query parameters."
+      : `Request failed (HTTP ${response.status})${responseMessage ? `: ${responseMessage}` : "."}`;
     throw new ApiError(
-      looksLikeHtml
-        ? "API ne HTML return kiya (JSON nahi) — configured upstream URL check karein."
-        : `API ne unexpected content-type return kiya: ${contentType || "unknown"}`,
-      { status: response.status, url, body: text.slice(0, 200) },
+      `${message} URL: ${displayUrl}`,
+      { status: response.status, url, body: text.slice(0, 300) },
     );
   }
 
-  if (!response.ok) {
-    const message = response.status === 415
-      ? "Custom moments API request body maangti hai, lekin browser GET request me body nahi bhej sakta. Backend ko query parameters accept karne honge."
-      : `Request failed (${response.status})`;
-    throw new ApiError(message, {
-      status: response.status,
-      url,
-      body: text.slice(0, 300),
-    });
+  if (!text && contentType.includes("json")) return null;
+  if (!text) {
+    throw new ApiError(
+      `The API returned an empty response (HTTP ${response.status}) without a JSON payload. URL: ${displayUrl}`,
+      { status: response.status, url },
+    );
   }
 
-  if (!text) return null;
   try {
     return JSON.parse(text);
   } catch {
-    throw new ApiError("API ne invalid JSON bheja", { status: response.status, url, body: text.slice(0, 200) });
+    const message = looksLikeHtml
+      ? `The API returned HTML instead of JSON (HTTP ${response.status}). Check the configured upstream URL. URL: ${displayUrl}`
+      : `The API returned a non-JSON response (HTTP ${response.status}, Content-Type: ${contentType || "missing"}). URL: ${displayUrl}`;
+    throw new ApiError(message, { status: response.status, url, body: text.slice(0, 200) });
   }
 }
 

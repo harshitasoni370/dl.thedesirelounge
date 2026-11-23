@@ -44,6 +44,20 @@
   line-height: 1.6;
 }
 
+.free-wifi-message--instructions {
+  white-space: pre-line;
+}
+
+.free-wifi-qr {
+  display: grid;
+  justify-items: center;
+  margin: 1rem auto;
+  padding: 1rem;
+  border: 1px solid var(--lounge-gold-border);
+  border-radius: var(--lounge-radius-sm);
+  background: #fff;
+}
+
 .free-wifi-credentials {
   display: grid;
   gap: 0.75rem;

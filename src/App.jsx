@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pages, pageClasses } from "./pages";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import CallWaiterFab from "./components/CallWaiterFab";
 import {
@@ -23,11 +23,11 @@ import { selectPackageModule } from "./store/slices/packageSlice";
 import ExclusiveOffersPage from "./pages/ExclusiveOffersPage";
 import FreeWifiPage from "./pages/FreeWifiPage";
 import CallWaiterPage from "./pages/CallWaiterPage";
-import LiveStreamPage from "./pages/LiveStreamPage";
 import { URLS } from "./config/urls";
 import { getImageUrl } from "./utils/imageUrl";
 import { fetchWebsiteByDomainApi } from "./utils/qrApi";
 import { getDomainUrl, getWebsiteDomain } from "./utils/domainUrls";
+import { hasExitedWifiSession } from "./utils/wifiSettings";
 import { getLoungeNavigation } from "./config/navigation";
 import { getModuleContentType } from "./utils/moduleRouting";
 import DynamicModulePage from "./pages/DynamicModulePage";
@@ -51,6 +51,15 @@ import {
 import { useHeaderModulesEffects } from "./hooks/useHeaderModulesEffects";
 import { usePageModuleEffects } from "./hooks/usePageModuleEffects";
 
+const WIFI_RESERVATION_DETAILS = {
+  id: "free-wifi",
+  name: "Free Wi-Fi",
+  type: "free-wifi",
+  categoryName: "Free Wi-Fi",
+  category: "FREE_WIFI",
+  bookingType: "Free Wi-Fi",
+};
+
 function AppContent() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -71,9 +80,12 @@ function AppContent() {
   const renderedHeaderModulesRef = useRef(null);
   const headerModulesRefreshPositionRef = useRef(null);
   const themeVariablesRef = useRef([]);
-  const pendingWifiNavigation = useRef(null);
   const wifiCheckKey = useRef(null);
-  const wifiCheckInFlight = useRef(false);
+  const wifiWaitingForExistingCheck = useRef(false);
+  const wifiReservationRedirected = useRef(false);
+  const [wifiAccessStatus, setWifiAccessStatus] = useState("idle");
+  const [wifiAccessError, setWifiAccessError] = useState("");
+  const [wifiCheckAttempt, setWifiCheckAttempt] = useState(0);
   const [websiteInfo, setWebsiteInfo] = useState(null);
   const [websiteConfigStatus, setWebsiteConfigStatus] = useState("loading");
   const [websiteConfigError, setWebsiteConfigError] = useState("");
@@ -138,15 +150,20 @@ function AppContent() {
     websiteInfo?.companyId ||
     qrContext?.data?.companyId ||
     resolveParam(searchWithDevice, "companyId");
-  const wifiDemoMode = new URLSearchParams(location.search).get("wifiDemo") || "";
-  const wifiReservationDetails = {
-    id: "free-wifi",
-    name: "Free Wi-Fi",
-    type: "free-wifi",
-    categoryName: "Free Wi-Fi",
-    category: "FREE_WIFI",
-    bookingType: "Free Wi-Fi",
+  const wifiSsid = import.meta.env.VITE_WIFI_SSID || "";
+  const wifiPassword = import.meta.env.VITE_WIFI_PASSWORD || "";
+  const wifiSecurityType = import.meta.env.VITE_WIFI_SECURITY_TYPE || "WPA";
+  const staticWifiSettings = {
+    ssid: wifiSsid,
+    password: wifiPassword,
+    securityType: wifiSecurityType,
+    instructions: import.meta.env.VITE_WIFI_INSTRUCTIONS || "",
+    enabled: Boolean(
+      wifiSsid && (wifiSecurityType.toLowerCase() === "nopass" || wifiPassword),
+    ),
   };
+  const wifiVisitHasExited =
+    hasExitedWifiSession(qrContext?.data) || hasExitedWifiSession(deviceCheck?.data);
   const hasTenantContext = Boolean(
     resolveParam(searchWithDevice, "companyId") && resolveParam(searchWithDevice, "branchId"),
   );
@@ -231,49 +248,93 @@ function AppContent() {
   }, [location.search]);
 
   useEffect(() => {
-    if (wifiDemoMode === "credentials") {
-      wifiCheckInFlight.current = false;
-      return;
-    }
-    if (!wifiCompanyId || !deviceId) return;
-
-    if (path === "/free-wifi") {
-      const requestKey = `${deviceId}:${wifiCompanyId}`;
-      if (wifiCheckKey.current === requestKey || deviceCheck.status === "loading") return;
-      wifiCheckKey.current = requestKey;
-      wifiCheckInFlight.current = true;
-      dispatch(checkDevice({ deviceId, companyId: wifiCompanyId }));
+    if (path !== "/free-wifi") {
+      wifiCheckKey.current = null;
+      wifiWaitingForExistingCheck.current = false;
+      wifiReservationRedirected.current = false;
+      setWifiAccessStatus("idle");
+      setWifiAccessError("");
+      if (wifiCompanyId && deviceId && deviceCheck.status === "idle") {
+        dispatch(checkDevice({ deviceId, companyId: wifiCompanyId }));
+      }
       return;
     }
 
-    wifiCheckKey.current = null;
-    if (deviceCheck.status !== "idle") return;
-    dispatch(checkDevice({ deviceId, companyId: wifiCompanyId }));
-  }, [deviceCheck.status, deviceId, dispatch, path, wifiCompanyId, wifiDemoMode]);
-
-  useEffect(() => {
-    if (
-      path === "/free-wifi" &&
-      deviceCheck.status !== "loading" &&
-      wifiCheckInFlight.current
-    ) {
-      wifiCheckInFlight.current = false;
+    if (!wifiCompanyId || !deviceId) {
+      wifiCheckKey.current = null;
+      wifiWaitingForExistingCheck.current = false;
+      setWifiAccessStatus("failed");
+      setWifiAccessError("We couldn’t identify this restaurant visit. Please scan the venue QR code and try again.");
+      return;
     }
-  }, [deviceCheck.status, path]);
+
+    const requestKey = JSON.stringify([deviceId, wifiCompanyId]);
+    if (wifiCheckKey.current === requestKey) return;
+
+    wifiCheckKey.current = requestKey;
+    wifiWaitingForExistingCheck.current = false;
+    setWifiAccessStatus("loading");
+    setWifiAccessError("");
+
+    if (deviceCheck.status === "loading" && deviceCheck.requestKey === requestKey) {
+      wifiWaitingForExistingCheck.current = true;
+      return;
+    }
+
+    dispatch(checkDevice({ deviceId, companyId: wifiCompanyId }))
+      .unwrap()
+      .then(() => {
+        if (wifiCheckKey.current === requestKey) setWifiAccessStatus("succeeded");
+      })
+      .catch((error) => {
+        if (wifiCheckKey.current !== requestKey) return;
+        setWifiAccessError(error.message || "We couldn’t verify your guest access. Please try again.");
+        setWifiAccessStatus("failed");
+      });
+  }, [
+    deviceCheck.requestKey,
+    deviceCheck.status,
+    deviceId,
+    dispatch,
+    path,
+    wifiCheckAttempt,
+    wifiCompanyId,
+  ]);
 
   useEffect(() => {
     if (
       path !== "/free-wifi" ||
-      wifiDemoMode === "credentials" ||
-      wifiDemoMode === "qr" ||
-      pendingWifiNavigation.current ||
-      wifiCheckInFlight.current ||
-      deviceCheck.status !== "succeeded" ||
-      isRegisteredCustomer
+      !wifiWaitingForExistingCheck.current ||
+      !wifiCompanyId ||
+      !deviceId
     ) {
       return;
     }
 
+    if (deviceCheck.status === "succeeded") {
+      wifiWaitingForExistingCheck.current = false;
+      setWifiAccessStatus("succeeded");
+      return;
+    }
+
+    if (deviceCheck.status === "failed") {
+      wifiWaitingForExistingCheck.current = false;
+      setWifiAccessError(deviceCheck.error || "We couldn’t verify your guest access. Please try again.");
+      setWifiAccessStatus("failed");
+    }
+  }, [deviceCheck.error, deviceCheck.status, deviceId, path, wifiCompanyId]);
+
+  useEffect(() => {
+    if (
+      path !== "/free-wifi" ||
+      wifiAccessStatus !== "succeeded" ||
+      isRegisteredCustomer ||
+      wifiReservationRedirected.current
+    ) {
+      return;
+    }
+
+    wifiReservationRedirected.current = true;
     redirectToReservationPage(
       searchWithDevice,
       path,
@@ -284,10 +345,9 @@ function AppContent() {
       menuAppUrl,
       "Free Wi-Fi access requested.",
       "Free Wi-Fi",
-      wifiReservationDetails,
+      WIFI_RESERVATION_DETAILS,
     );
   }, [
-    deviceCheck.status,
     deviceId,
     headerModulesState.items,
     isRegisteredCustomer,
@@ -296,63 +356,15 @@ function AppContent() {
     qrContext,
     returningCustomer,
     searchWithDevice,
-    wifiDemoMode,
+    wifiAccessStatus,
   ]);
 
-  useEffect(() => {
-    const pending = pendingWifiNavigation.current;
-    if (!pending || deviceCheck.status === "idle" || deviceCheck.status === "loading") return;
-
-    pendingWifiNavigation.current = null;
-    const shouldShowWifiPage =
-      deviceCheck.status === "succeeded" &&
-      isRegisteredCustomer;
-
-    if (deviceCheck.status === "failed") {
-      console.error("Unable to verify guest Wi-Fi requirements:", deviceCheck.error);
-    }
-
-    if (shouldShowWifiPage) {
-      pending.tab?.close();
-      navigate(`/free-wifi${searchWithDevice}`);
-      return;
-    }
-
-    if (deviceCheck.status === "succeeded") {
-      pending.tab?.close();
-      redirectToReservationPage(
-        searchWithDevice,
-        path,
-        qrContext,
-        deviceId,
-        headerModulesState.items,
-        returningCustomer,
-        menuAppUrl,
-        "Free Wi-Fi access requested.",
-        "Free Wi-Fi",
-        wifiReservationDetails,
-      );
-      return;
-    }
-
-    if (pending.tab && !pending.tab.closed) {
-      pending.tab.location.replace(pending.href);
-      return;
-    }
-
-    window.location.assign(pending.href);
-  }, [
-    deviceCheck,
-    deviceId,
-    headerModulesState.items,
-    isRegisteredCustomer,
-    menuAppUrl,
-    navigate,
-    path,
-    qrContext,
-    returningCustomer,
-    searchWithDevice,
-  ]);
+  const retryWifiAccessCheck = () => {
+    wifiCheckKey.current = null;
+    wifiWaitingForExistingCheck.current = false;
+    setWifiAccessStatus("idle");
+    setWifiCheckAttempt((attempt) => attempt + 1);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -507,21 +519,9 @@ function AppContent() {
       if (link.closest("#order-online, #connect-social")) return;
       const isWifiLink =
         link.querySelector("h2")?.textContent?.trim().toLowerCase() === "free wi-fi";
-      if (isWifiLink && href?.startsWith("https://wa.me/")) {
+      if (isWifiLink) {
         e.preventDefault();
-        if (!wifiCompanyId || !deviceId) {
-          window.location.assign(href);
-          return;
-        }
-
-        const tab = window.open("about:blank", "_blank");
-        if (tab) tab.opener = null;
-        pendingWifiNavigation.current = { tab, href };
-        if (deviceCheck.status !== "loading") {
-          wifiCheckKey.current = `${deviceId}:${wifiCompanyId}`;
-          wifiCheckInFlight.current = true;
-          dispatch(checkDevice({ deviceId, companyId: wifiCompanyId }));
-        }
+        navigate(`/free-wifi${searchWithDevice}`);
         return;
       }
       if (link.matches("[data-package-book]") && !link.dataset.packageDetails) {
@@ -700,8 +700,6 @@ function AppContent() {
   qrContext,
   qrContextStatus,
   deviceId,
-  deviceCheck,
-  wifiCompanyId,
   returningCustomer,
   searchWithDevice,
   headerModulesState.items,
@@ -770,14 +768,7 @@ function AppContent() {
   }, [path, searchWithDevice, location.search, qrContext, qrContextStatus, qrContextBlocked, deviceId, menuAppUrl]);
 
   if (path === "/screen-recording") {
-    return (
-      <LiveStreamPage
-        siteName={siteName}
-        logoUrl={logoUrl}
-        homeHref={`/${searchWithDevice}`}
-        streamConfig={websiteInfo?.liveStream}
-      />
-    );
+    return <Navigate to={`/${searchWithDevice}`} replace />;
   }
 
   if (qrContextBlocked) {
@@ -793,10 +784,14 @@ function AppContent() {
       <FreeWifiPage
         siteName={siteName}
         logoUrl={logoUrl}
-        deviceCheck={deviceCheck}
-        companyId={wifiCompanyId}
-        demoMode={wifiDemoMode}
-        isRegisteredCustomer={isRegisteredCustomer}
+        wifiSettings={staticWifiSettings}
+        accessStatus={wifiAccessStatus}
+        accessError={wifiAccessError}
+        isReturningCustomer={isRegisteredCustomer}
+        isVisitExited={wifiVisitHasExited}
+        onRetry={retryWifiAccessCheck}
+        homeHref={`/${searchWithDevice}`}
+        reservationHref={`/${searchWithDevice}#reserve`}
       />
     );
   }
