@@ -46,7 +46,7 @@ export default function Terms() {
                 </p>
                 <p>
                   Venue:
-                  <a href="https://maps.app.goo.gl/ZEzx6gWvyjT3cqzB7" target="_blank" rel="noopener noreferrer">
+                  <a href="https://maps.app.goo.gl/ZEzx6gWvyjT3cqzB7" target="_self" rel="noopener noreferrer">
                     Ground Floor, Green Tower, Baniyas Road, Riggat Al Buteen, Deira, Dubai, UAE
                   </a>.
                 </p>
@@ -235,7 +235,7 @@ export default function Terms() {
                     WhatsApp / phone:
                     <a href="tel:+971509002202">+971 50 900 2202</a>
                     Â·
-                    <a href="https://wa.me/971509002202" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>
+                    <a href="https://wa.me/971509002202" target="_self" rel="noopener noreferrer">Chat on WhatsApp</a>
                   </p>
                   <p>
                     Address: Ground Floor, Green Tower, Baniyas Road, Riggat Al Buteen, Deira, Dubai

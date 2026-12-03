@@ -2,15 +2,23 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getLoungeNavigation } from '../../config/navigation'
 import { URLS } from '../../config/urls'
+import { lockBodyScrollOnMobile } from '../../utils/bodyScrollLock'
 
 export default function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const toggleRef = useRef(null)
   const drawerRef = useRef(null)
   const backdropRef = useRef(null)
+  const unlockBodyScrollRef = useRef(null)
 
   const setOpen = (open) => {
     if (!toggleRef.current || !drawerRef.current) return
+    if (open && !unlockBodyScrollRef.current) {
+      unlockBodyScrollRef.current = lockBodyScrollOnMobile()
+    } else if (!open && unlockBodyScrollRef.current) {
+      unlockBodyScrollRef.current()
+      unlockBodyScrollRef.current = null
+    }
     toggleRef.current.setAttribute('aria-expanded', String(open))
     toggleRef.current.setAttribute('aria-label', open ? 'Close menu' : 'Open menu')
     drawerRef.current.hidden = !open
@@ -38,6 +46,9 @@ export default function Header() {
       links.forEach(a => a.addEventListener('click', handleLinkClick))
       return () => {
         links.forEach(a => a.removeEventListener('click', handleLinkClick))
+        unlockBodyScrollRef.current?.()
+        unlockBodyScrollRef.current = null
+        document.body.classList.remove('lounge-drawer-open')
       }
     }
   }, [])

@@ -205,7 +205,7 @@ export default function Privacy() {
                     WhatsApp / phone:
                     <a href="tel:+971509002202">+971 50 900 2202</a>
                     Â·
-                    <a href="https://wa.me/971509002202" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>
+                    <a href="https://wa.me/971509002202" target="_self" rel="noopener noreferrer">Chat on WhatsApp</a>
                   </p>
                   <p>
                     Address: Ground Floor, Green Tower, Baniyas Road, Riggat Al Buteen, Deira, Dubai

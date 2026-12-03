@@ -12,7 +12,7 @@ function banner(appEnv, apiBaseUrl) {
     line,
     `  BUILD ENVIRONMENT : ${tag}`,
     `  API               : ${apiBaseUrl}`,
-    "  API handling      : Redux requests; QR endpoints use same-origin proxy",
+    "  API handling      : VITE_API_BASE_URL; Wi-Fi uses its own proxy",
     line,
     "",
   ].join("\n");
@@ -21,6 +21,7 @@ function banner(appEnv, apiBaseUrl) {
 function buildInfoPlugin(env) {
   const apiBaseUrl = env.VITE_API_BASE_URL;
   const appEnv = env.VITE_APP_ENV || detectEnv(apiBaseUrl);
+  const imageBaseUrl = new URL(apiBaseUrl).origin;
   return {
     name: "The-desire-build-info",
     apply: "build",
@@ -32,7 +33,7 @@ function buildInfoPlugin(env) {
           {
             appEnv,
             apiBaseUrl,
-            imageBaseUrl: env.VITE_IMAGE_BASE_URL || "",
+            imageBaseUrl,
             builtAt: new Date().toISOString(),
           },
           null,
@@ -61,15 +62,11 @@ function assertEnv(env) {
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   assertEnv(env);
-  const domainApiBase = new URL(
-    env.VITE_DOMAIN_API_BASE_URL || 
-       "https://restaurents-api.cylsys.com/api",
-  );
-  const domainApiPath = domainApiBase.pathname.replace(/\/+$/, "");
-  const waiterApiBase = new URL(
-    env.VITE_API_BASE_URL,
-  );
+  const wifiApiBase = new URL("https://linkapi.cylsys.com");
+  const apiBase = new URL(env.VITE_API_BASE_URL);
+  const apiPath = apiBase.pathname.replace(/\/+$/, "");
   const waiterApiProxyBase = env.VITE_WAITER_API_PROXY_BASE || "/waiter-api";
+  const featureApiProxyBase = env.VITE_API_PROXY_BASE || "/api";
 
   const appEnv = env.VITE_APP_ENV || detectEnv(env.VITE_API_BASE_URL);
 
@@ -98,27 +95,28 @@ export default defineConfig(({ command, mode }) => {
       port: 5173,
       strictPort: false,
       proxy: {
-        "/domain-api": {
-          target: domainApiBase.origin,
+        "/wifi-api": {
+          target: wifiApiBase.origin,
           changeOrigin: true,
           secure: false,
-          rewrite: (path) => path.replace(/^\/domain-api/, domainApiPath),
+          rewrite: (path) => path.replace(/^\/wifi-api/, "/api/v1"),
         },
         [waiterApiProxyBase]: {
-          target: waiterApiBase.origin,
+          target: apiBase.origin,
           changeOrigin: true,
           secure: false,
           rewrite: (path) =>
             path.replace(
               new RegExp(`^${waiterApiProxyBase}`),
-              waiterApiBase.pathname.replace(/\/+$/, ""),
+              apiPath,
             ),
         },
-        [env.VITE_API_PROXY_BASE || "/api"]: {
-          target: env.VITE_API_BASE_URL,
+        [featureApiProxyBase]: {
+          target: apiBase.origin,
           changeOrigin: true,
           secure: false,
-          rewrite: (path) => path.replace(new RegExp(`^${env.VITE_API_PROXY_BASE || "/api"}`), ""),
+          rewrite: (path) =>
+            path.replace(new RegExp(`^${featureApiProxyBase}`), apiPath),
         },
       },
     },

@@ -7,6 +7,10 @@ import {
   getOrCreateDeviceIdSync,
 } from "../../utils/qrApi";
 import { getWebsiteDomain } from "../../utils/domainUrls";
+import {
+  extractDeviceCheckPayload,
+  isReturningCustomerPayload,
+} from "../../utils/deviceCheck.js";
 
 function safeSessionSet(key, value) {
   try {
@@ -383,6 +387,7 @@ const qrContextSlice = createSlice({
       data: null,
       status: "idle",
       error: null,
+      checkedKey: null,
       requestKey: null,
       requestId: null,
     },
@@ -422,6 +427,10 @@ const qrContextSlice = createSlice({
         if (state.device.requestId !== action.meta.requestId) return;
         state.device.data = action.payload;
         state.device.status = "succeeded";
+        state.device.checkedKey = JSON.stringify([
+          action.meta.arg.deviceId,
+          action.meta.arg.companyId,
+        ]);
         state.device.requestKey = null;
         state.device.requestId = null;
       })
@@ -442,47 +451,24 @@ function normalizeDob(raw) {
   return m ? `${m[1]}-${m[2]}-${m[3]}` : s.split(" ")[0] || null;
 }
 
-function readBoolean(value) {
-  return value === true || value === 1 || String(value).trim().toLowerCase() === "true";
-}
-
-function extractDevicePayload(state) {
-  const device = state.qrContext?.device;
-  const raw = device?.data;
-  if (!raw || typeof raw !== "object") return null;
-  const layers = [];
-  let current = raw;
-  while (current && typeof current === "object" && !layers.includes(current)) {
-    layers.push(current);
-    current = current.data || current.Data;
-  }
-  const inner = Object.assign({}, ...layers.reverse());
-  if (!inner || typeof inner !== "object") return null;
-  return {
-    ...inner,
-    isReturning: readBoolean(inner.isReturning ?? inner.IsReturning),
-    customerId: inner.customerId || inner.CustomerId || null,
-    firstName: inner.firstName || inner.FirstName || "",
-    lastName: inner.lastName || inner.LastName || "",
-    countryCode: inner.countryCode || inner.CountryCode || null,
-    mobile: inner.mobile || inner.Mobile || null,
-    dob: inner.dob || inner.Dob || inner.dateOfBirth || inner.DateOfBirth || null,
-  };
-}
-
 export const { setDeviceId } = qrContextSlice.actions;
 export const selectQrContext = (state) => state.qrContext.context;
 export const selectQrContextStatus = (state) => state.qrContext.status;
 export const selectQrContextError = (state) => state.qrContext.error;
 export const selectDeviceId = (state) => state.qrContext.deviceId;
 export const selectCheckDevice = (state) => state.qrContext.device;
+export const selectReturningCustomerStatus = (state) => {
+  const payload = extractDeviceCheckPayload(state.qrContext?.device?.data);
+  if (!payload) return null;
+  return isReturningCustomerPayload(payload) ? true : payload.isReturning;
+};
 export const selectIsReturningCustomer = (state) => {
-  const payload = extractDevicePayload(state);
-  return Boolean(payload?.isReturning);
+  const payload = extractDeviceCheckPayload(state.qrContext?.device?.data);
+  return isReturningCustomerPayload(payload);
 };
 export const selectReturningCustomer = (state) => {
-  const payload = extractDevicePayload(state);
-  if (!payload || !payload.isReturning) return null;
+  const payload = extractDeviceCheckPayload(state.qrContext?.device?.data);
+  if (!isReturningCustomerPayload(payload)) return null;
   const firstName = payload.firstName || "";
   const lastName = payload.lastName || "";
   const fullName = [firstName, lastName].filter(Boolean).join(" ").trim();

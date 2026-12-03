@@ -1,5 +1,16 @@
 /* Mobile viewports only — keep 4-col portal look on laptop/desktop */
 @media (max-width: 767px) {
+  .home-dashboard .lounge-bg {
+    inset: 0 0 auto;
+    height: 100vh;
+    height: 100lvh;
+  }
+
+  .home-dashboard .lounge-bg__image {
+    transform: none;
+    transition: none;
+  }
+
   .lounge-shell {
     padding-left: max(1rem, env(safe-area-inset-left, 0px));
     padding-right: max(1rem, env(safe-area-inset-right, 0px));
@@ -346,6 +357,17 @@
 
   .lounge-bg__image {
     filter: saturate(0.95) brightness(0.55);
+  }
+
+  .home-dashboard .lounge-bg {
+    bottom: auto;
+    height: 100vh;
+    height: 100lvh;
+  }
+
+  .home-dashboard .lounge-bg__image {
+    transform: none !important;
+    transition: none;
   }
 
   /* Stay Connected — all 6 socials in one row */

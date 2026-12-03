@@ -550,7 +550,12 @@ html:has(.lounge-page) {
 }
 
 .lounge-drawer__panel {
+  box-sizing: border-box;
   height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   margin: 0;
   padding: 1.25rem 1.1rem;
   background: linear-gradient(180deg, rgba(10, 20, 14, 0.98), rgba(5, 12, 8, 0.98));
@@ -559,6 +564,10 @@ html:has(.lounge-page) {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+}
+
+.lounge-drawer__panel > * {
+  flex-shrink: 0;
 }
 
 .lounge-drawer__title {

@@ -58,6 +58,12 @@
   background: #fff;
 }
 
+.free-wifi-qr img {
+  display: block;
+  width: min(220px, 70vw);
+  height: auto;
+}
+
 .free-wifi-credentials {
   display: grid;
   gap: 0.75rem;

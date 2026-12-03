@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import { fetchHeaderModules } from "../store/slices/modulesSlice";
 import { fetchCardModule } from "../store/slices/cardModuleSlice";
 import { fetchPackageModuleItems } from "../store/slices/packageSlice";
-import { getModuleIdByName, resolveParam } from "../utils/appHelpers";
+import { MODULE_IDS } from "../config/urls";
+import { getModuleIdByName, isQrEntry, resolveParam } from "../utils/appHelpers";
 import { getImageUrl } from "../utils/imageUrl";
 import { isSocialHeader } from "../utils/moduleHeaderKind";
 import {
@@ -25,6 +26,7 @@ export function useHeaderModulesEffects({
   renderedHeaderModulesRef,
   headerModulesRefreshPositionRef,
   liveSportsUrl,
+  eventsUrl,
   websiteHomeUrl,
 }) {
   useEffect(() => {
@@ -225,15 +227,23 @@ export function useHeaderModulesEffects({
     }
     const setSectionModuleDestination = (link, url) => {
       if (!url) return;
+      delete link.dataset.reservationCheckout;
       link.href = url;
       link.dataset.moduleDestination = "true";
       if (/^https?:\/\//i.test(url)) {
-        link.target = "_blank";
+        link.target = "_self";
         link.rel = "noopener noreferrer";
       } else {
         link.removeAttribute("target");
         link.removeAttribute("rel");
       }
+    };
+    const setReservationDestination = (link) => {
+      link.href = "#reserve";
+      link.removeAttribute("target");
+      link.removeAttribute("rel");
+      delete link.dataset.moduleDestination;
+      link.dataset.reservationCheckout = "true";
     };
     const setDashboardFallbackIcon = (icon) => {
       const svgNamespace = "http://www.w3.org/2000/svg";
@@ -262,18 +272,28 @@ export function useHeaderModulesEffects({
       const existingHref = card.getAttribute("href") || "";
       const hasStaticPage = Boolean(getStaticModulePath(moduleName));
       const isLiveSportsModule = normalizeName(moduleName) === "live sports";
+      const isEventsModule = normalizeName(moduleName) === "events";
+      const isReservationModule = normalizeName(moduleName) === "reserve a table";
+      const shouldCheckoutReservation = isReservationModule && !isQrEntry(searchWithDevice);
       const isCateringModule = normalizeName(moduleName) === "catering";
+      if (!shouldCheckoutReservation) delete card.dataset.reservationCheckout;
       const shouldOpenModulePage =
         isLiveSportsModule ||
+        isEventsModule ||
+        shouldCheckoutReservation ||
         isCateringModule ||
         hasStaticPage ||
         contentType !== "detail" ||
         !existingHref;
-      if (module.url) {
+      if (shouldCheckoutReservation) {
+        setReservationDestination(card);
+      } else if (module.url && !isLiveSportsModule && !isEventsModule) {
         setSectionModuleDestination(card, module.url);
       } else if (shouldOpenModulePage) {
         card.href = isLiveSportsModule
           ? liveSportsUrl
+          : isEventsModule
+            ? eventsUrl
           : isCateringModule
             ? module.url || `${websiteHomeUrl.replace(/\/+$/, "")}/catering`
             : buildModulePageHref(module, searchWithDevice);
@@ -604,9 +624,15 @@ export function useHeaderModulesEffects({
         const existingHref = card.tagName === "A" ? card.getAttribute("href") : "";
         const hasStaticPage = Boolean(getStaticModulePath(moduleName));
         const isLiveSportsModule = key === "live sports";
+        const isEventsModule = key === "events";
+        const isReservationModule = key === "reserve a table";
+        const shouldCheckoutReservation = isReservationModule && !isQrEntry(searchWithDevice);
         const isCateringModule = key === "catering";
+        if (!shouldCheckoutReservation) delete card.dataset.reservationCheckout;
         const shouldOpenModulePage =
           isLiveSportsModule ||
+          isEventsModule ||
+          shouldCheckoutReservation ||
           isCateringModule ||
           hasStaticPage ||
           contentType !== "detail" ||
@@ -618,7 +644,15 @@ export function useHeaderModulesEffects({
           link.replaceChildren(...card.childNodes);
           card = link;
         }
-        if (module.url) {
+        if (shouldCheckoutReservation) {
+          if (card.tagName !== "A") {
+            const link = document.createElement("a");
+            link.className = card.className;
+            link.replaceChildren(...card.childNodes);
+            card = link;
+          }
+          setReservationDestination(card);
+        } else if (module.url && !isLiveSportsModule && !isEventsModule) {
           setSectionModuleDestination(card, module.url);
         } else if (shouldOpenModulePage) {
           if (card.tagName !== "A") {
@@ -629,6 +663,8 @@ export function useHeaderModulesEffects({
           }
           card.href = isLiveSportsModule
             ? liveSportsUrl
+            : isEventsModule
+              ? eventsUrl
             : isCateringModule
              ? module.url || `${websiteHomeUrl.replace(/\/+$/, "")}/catering`
              : buildModulePageHref(module, searchWithDevice);
@@ -729,5 +765,5 @@ export function useHeaderModulesEffects({
     headerModulesRefreshPositionRef.current = null;
 
     return undefined;
-  }, [path, searchWithDevice, headerModulesState, liveSportsUrl, websiteHomeUrl]);
+  }, [path, searchWithDevice, headerModulesState, liveSportsUrl, eventsUrl, websiteHomeUrl]);
 }

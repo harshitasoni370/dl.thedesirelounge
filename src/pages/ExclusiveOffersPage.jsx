@@ -1,11 +1,18 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
-import { selectQrContext, selectDeviceId } from "../store/slices/qrContextSlice";
+import {
+  selectQrContext,
+  selectDeviceId,
+  selectReturningCustomer,
+} from "../store/slices/qrContextSlice";
 import { selectPackageModule } from "../store/slices/packageSlice";
+import { selectHeaderModules } from "../store/slices/modulesSlice";
 import { MODULE_IDS, URLS } from "../config/urls";
 import { getLoungeNavigation } from "../config/navigation";
 import { getDomainUrl } from "../utils/domainUrls";
+import { lockBodyScrollOnMobile } from "../utils/bodyScrollLock";
+import { isQrEntry, openReservation } from "../utils/appHelpers";
 
 const staticOffers = [
   {
@@ -158,10 +165,30 @@ export default function ExclusiveOffersPage({
   const location = useLocation();
   const qrContext = useSelector(selectQrContext);
   const deviceId = useSelector(selectDeviceId);
+  const returningCustomer = useSelector(selectReturningCustomer);
+  const headerModulesState = useSelector(selectHeaderModules);
   const packageModuleState = useSelector(selectPackageModule);
   const [selected, setSelected] = useState(null);
   const [expandedOffers, setExpandedOffers] = useState({});
   const [menuOpen, setMenuOpen] = useState(false);
+  const unlockBodyScrollRef = useRef(null);
+
+  const setDrawerOpen = (open) => {
+    if (open && !unlockBodyScrollRef.current) {
+      unlockBodyScrollRef.current = lockBodyScrollOnMobile();
+    } else if (!open && unlockBodyScrollRef.current) {
+      unlockBodyScrollRef.current();
+      unlockBodyScrollRef.current = null;
+    }
+    document.body.classList.toggle("lounge-drawer-open", open);
+    setMenuOpen(open);
+  };
+
+  useEffect(() => () => {
+    unlockBodyScrollRef.current?.();
+    unlockBodyScrollRef.current = null;
+    document.body.classList.remove("lounge-drawer-open");
+  }, []);
   
   const context = getContext(location.search, qrContext, websiteInfo);
   const websiteHomeUrl = getDomainUrl(websiteInfo, "WEBSITE", URLS.website.home);
@@ -178,7 +205,38 @@ export default function ExclusiveOffersPage({
   });
 
   const handleNavigation = (event, href) => {
-    setMenuOpen(false);
+    setDrawerOpen(false);
+    if (
+      new URL(href, window.location.origin).hash === "#reserve" &&
+      !isQrEntry(location.search)
+    ) {
+      event.preventDefault();
+      const reservationParams = new URLSearchParams(location.search);
+      [
+        ["companyId", context.companyId],
+        ["branchId", context.branchId],
+        ["sessionId", context.sessionId],
+        ["tableSessionId", context.tableSessionId],
+        ["tableId", context.tableId],
+        ["tableNumber", context.tableNumber],
+        ["moduleId", context.moduleId],
+        ["deviceId", deviceId],
+      ].forEach(([key, value]) => {
+        if (value && !reservationParams.has(key)) reservationParams.set(key, value);
+      });
+      openReservation(
+        `?${reservationParams.toString()}`,
+        "/",
+        qrContext,
+        setDrawerOpen,
+        deviceId,
+        headerModulesState.items,
+        returningCustomer,
+        menuAppUrl,
+      );
+      return;
+    }
+
     const menuBaseUrl = menuAppUrl.replace(/\/+$/, "");
     if (!href.startsWith(`${menuBaseUrl}/`)) return;
 
@@ -315,7 +373,7 @@ export default function ExclusiveOffersPage({
               aria-expanded={menuOpen}
               aria-controls="lounge-drawer"
               aria-label={menuOpen ? "Close menu" : "Open menu"}
-              onClick={() => setMenuOpen((open) => !open)}
+              onClick={() => setDrawerOpen(!menuOpen)}
             >
               <span></span><span></span><span></span>
             </button>
@@ -332,7 +390,7 @@ export default function ExclusiveOffersPage({
             <hr />
             <p className="lounge-drawer__title">Legal</p>
             {navigation.legal.map((link) => (
-              <a key={link.href} href={link.href} onClick={() => setMenuOpen(false)}>
+              <a key={link.href} href={link.href} onClick={() => setDrawerOpen(false)}>
                 {link.label}
               </a>
             ))}
@@ -341,7 +399,7 @@ export default function ExclusiveOffersPage({
         <div
           className="lounge-drawer__backdrop"
           hidden={!menuOpen}
-          onClick={() => setMenuOpen(false)}
+          onClick={() => setDrawerOpen(false)}
         />
         <main id="main" className="lounge-main bg-games-main">
           <article className="offer-sheet"><section className="offer-sheet__panel" aria-labelledby="offers-title">

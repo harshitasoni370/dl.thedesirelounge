@@ -259,7 +259,7 @@ export default function Home() {
               <a
                 className="lounge-card"
                 href="https://www.talabat.com/uae/fumes-and-flavours"
-                target="_blank"
+                target="_self"
                 rel="noopener noreferrer"
               >
                 <span className="lounge-card__icon lounge-card__icon--logo" aria-hidden="true">
@@ -279,7 +279,7 @@ export default function Home() {
               <a
                 className="lounge-card"
                 href="https://food.noon.com/en-ae/outlet/FMSNDF5UDU"
-                target="_blank"
+                target="_self"
                 rel="noopener noreferrer"
               >
                 <span className="lounge-card__icon lounge-card__icon--logo lounge-card__icon--noon" aria-hidden="true">
@@ -299,7 +299,7 @@ export default function Home() {
               <a
                 className="lounge-card"
                 href="https://url-eu.mykeeta.com/utfRzGMz"
-                target="_blank"
+                target="_self"
                 rel="noopener noreferrer"
               >
                 <span className="lounge-card__icon lounge-card__icon--logo" aria-hidden="true">
@@ -319,7 +319,7 @@ export default function Home() {
               <a
                 className="lounge-card"
                 href="https://smiles.ae/"
-                target="_blank"
+                target="_self"
                 rel="noopener noreferrer"
               >
                 <span className="lounge-card__icon lounge-card__icon--logo" aria-hidden="true">
@@ -339,7 +339,7 @@ export default function Home() {
               <a
                 className="lounge-card"
                 href="https://deliveroo.ae/"
-                target="_blank"
+                target="_self"
                 rel="noopener noreferrer"
               >
                 <span className="lounge-card__icon lounge-card__icon--logo" aria-hidden="true">
@@ -359,7 +359,7 @@ export default function Home() {
               <a
                 className="lounge-card"
                 href="https://www.careem.com/"
-                target="_blank"
+                target="_self"
                 rel="noopener noreferrer"
               >
                 <span className="lounge-card__icon lounge-card__icon--logo" aria-hidden="true">
@@ -391,7 +391,7 @@ export default function Home() {
             <a
               className="lounge-social__item"
               href="https://www.instagram.com/desire_lounge_dubai"
-              target="_blank"
+              target="_self"
               rel="noopener noreferrer"
             >
               <span className="lounge-social__icon lounge-social__icon--ig" aria-hidden="true">
@@ -418,7 +418,7 @@ export default function Home() {
             <a
               className="lounge-social__item"
               href="https://www.facebook.com/desiresheeshalounge"
-              target="_blank"
+              target="_self"
               rel="noopener noreferrer"
             >
               <span className="lounge-social__icon lounge-social__icon--fb" aria-hidden="true">
@@ -436,7 +436,7 @@ export default function Home() {
             <a
               className="lounge-social__item"
               href="https://www.tiktok.com/@desiresheshalounge"
-              target="_blank"
+              target="_self"
               rel="noopener noreferrer"
             >
               <span className="lounge-social__icon lounge-social__icon--tiktok" aria-hidden="true">
@@ -464,7 +464,7 @@ export default function Home() {
             <a
               className="lounge-social__item"
               href="https://wa.me/971509002202"
-              target="_blank"
+              target="_self"
               rel="noopener noreferrer"
             >
               <span className="lounge-social__icon lounge-social__icon--wa" aria-hidden="true">
@@ -486,7 +486,7 @@ export default function Home() {
             <a
               className="lounge-social__item"
               href="https://g.page/r/CTqZiSxwUeXCEBM/review"
-              target="_blank"
+              target="_self"
               rel="noopener noreferrer"
             >
               <span className="lounge-social__icon lounge-social__icon--google" aria-hidden="true">
@@ -504,7 +504,7 @@ export default function Home() {
             <a
               className="lounge-social__item"
               href="https://maps.app.goo.gl/ZEzx6gWvyjT3cqzB7"
-              target="_blank"
+              target="_self"
               rel="noopener noreferrer"
             >
               <span className="lounge-social__icon lounge-social__icon--maps" aria-hidden="true">

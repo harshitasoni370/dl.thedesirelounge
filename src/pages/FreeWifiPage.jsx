@@ -1,20 +1,16 @@
-import { QRCodeSVG } from "qrcode.react";
-import { createWifiQrPayload } from "../utils/wifiSettings";
-
 export default function FreeWifiPage({
   siteName,
   logoUrl,
   wifiSettings,
+  wifiSettingsStatus = "idle",
+  wifiSettingsError = "",
   accessStatus,
   accessError,
   isReturningCustomer,
-  isVisitExited = false,
   onRetry,
+  onRetryWifiSettings,
   homeHref = "/",
-  reservationHref = `${homeHref}#reserve`,
 }) {
-  const qrPayload = wifiSettings?.enabled ? createWifiQrPayload(wifiSettings) : "";
-
   return (
     <div className="lounge-page offer-page free-wifi-page">
       <div className="lounge-bg" aria-hidden="true">
@@ -66,77 +62,70 @@ export default function FreeWifiPage({
                     Try again
                   </button>
                 </div>
-              ) : accessStatus === "succeeded" && !isReturningCustomer ? (
+              ) : accessStatus === "succeeded" && isReturningCustomer === false ? (
                 <p className="free-wifi-message" role="status">
                   Opening the reservation page…
                 </p>
+              ) : accessStatus === "succeeded" && isReturningCustomer !== true ? (
+                <div>
+                  <p className="free-wifi-message" role="alert">
+                    We couldn’t determine your guest status. Please try again or ask our team for help.
+                  </p>
+                  <button
+                    className="offer-sheet__cta"
+                    type="button"
+                    onClick={onRetry}
+                  >
+                    Retry verification
+                  </button>
+                </div>
+              ) : wifiSettingsStatus === "idle" || wifiSettingsStatus === "loading" ? (
+                <p className="free-wifi-message" role="status">Loading Wi-Fi details…</p>
+              ) : wifiSettingsStatus === "failed" ? (
+                <div>
+                  <p className="free-wifi-message" role="alert">
+                    {wifiSettingsError || "We couldn’t load the Wi-Fi details. Please try again."}
+                  </p>
+                  <button
+                    className="offer-sheet__cta"
+                    type="button"
+                    onClick={onRetryWifiSettings}
+                  >
+                    Retry loading Wi-Fi
+                  </button>
+                </div>
               ) : !wifiSettings?.enabled ? (
                 <p className="free-wifi-message" role="status">
                   Wi-Fi details are not configured. Please ask our team for help.
                 </p>
               ) : (
                 <>
-                  {accessStatus === "failed" ? (
-                    <>
-                      <p className="free-wifi-message" role="alert">
-                        We couldn’t verify your visit. The network name is below; the password and QR code are available after checkout.
-                      </p>
-                      <a className="offer-sheet__cta" href={reservationHref}>
-                        New guest? Make a reservation
-                      </a>
-                      <button
-                        className="offer-sheet__cta"
-                        type="button"
-                        onClick={onRetry}
-                      >
-                        Retry verification
-                      </button>
-                    </>
-                  ) : (
-                    <p className="free-wifi-message">
-                      Connect to the guest network using the details below or scan the Wi-Fi QR code.
-                    </p>
-                  )}
+                  <p className="free-wifi-message">
+                    Connect to the guest network using the details below or scan the Wi-Fi QR code.
+                  </p>
                   <dl className="free-wifi-credentials">
                     <div className="free-wifi-credential">
                       <dt>Network name</dt>
                       <dd>{wifiSettings.ssid}</dd>
                     </div>
-                    {isVisitExited && wifiSettings.securityType !== "nopass" && (
+                    {wifiSettings.securityType !== "nopass" && (
                       <div className="free-wifi-credential">
                         <dt>Password</dt>
                         <dd>{wifiSettings.password}</dd>
                       </div>
                     )}
                   </dl>
-                  {isVisitExited ? (
-                    <>
-                      {wifiSettings.instructions && (
-                        <p className="free-wifi-message free-wifi-message--instructions">{wifiSettings.instructions}</p>
-                      )}
-                      {qrPayload ? (
-                        <div className="free-wifi-qr">
-                          <QRCodeSVG
-                            value={qrPayload}
-                            size={220}
-                            bgColor="#ffffff"
-                            fgColor="#111111"
-                            level="M"
-                            includeMargin
-                            title="Guest Wi-Fi connection QR code"
-                          />
-                        </div>
-                      ) : (
-                        <p className="free-wifi-message" role="alert">
-                          A direct-connection QR code is unavailable for this Wi-Fi configuration.
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <p className="free-wifi-message" role="status">
-                      The Wi-Fi password and QR code will appear after checkout.
-                    </p>
+                  {wifiSettings.instructions && (
+                    <p className="free-wifi-message free-wifi-message--instructions">{wifiSettings.instructions}</p>
                   )}
+                  <div className="free-wifi-qr">
+                    <img
+                      src="/assets/images/free-wifi-qr.jpeg"
+                      alt="Guest Wi-Fi connection QR code"
+                      width="220"
+                      height="220"
+                    />
+                  </div>
                 </>
               )}
 

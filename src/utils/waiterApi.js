@@ -37,7 +37,7 @@ function getApiMessage(payload) {
 
 export async function fetchWaiterTypes({ companyId, branchId, signal }) {
   const payload = await apiRequest(API.waiter.types, {
-    params: { companyId, branchId },
+    params: {company: companyId, branchId },
     signal,
   });
 

@@ -14,7 +14,7 @@ Each feature has a Redux slice under `src/store/slices/`:
 - `reservationSlice.js`
 - `menuSlice.js`
 
-The slices own loading, success, error, duplicate-request guards, and reservation submission state. Feature API helpers in `src/utils/` normalize responses and use the shared client in `src/utils/apiClient.js`. Feature requests use `VITE_API_BASE_URL`. Website and QR context use the same-origin `/domain-api/` proxy. `QR/checkDevice` uses the configured `/api/` Vite proxy in development and `/domain-api/` in production, avoiding browser CORS in both environments.
+The slices own loading, success, error, duplicate-request guards, and reservation submission state. Feature API helpers in `src/utils/` normalize responses and use the shared client in `src/utils/apiClient.js`. Website, QR, waiter, and feature APIs share `VITE_API_BASE_URL`. Production builds call that API directly; local development proxies `/api/` and `/waiter-api/` to the same configured base. Wi-Fi settings use a separate same-origin `/wifi-api/` proxy because that API does not allow browser cross-origin requests.
 
 `src/App.jsx` coordinates routes and venue layout; page module effects live in `src/hooks/`, shared URL and reservation helpers in `src/utils/appHelpers.js`, and the QR call-waiter action in `src/components/CallWaiterFab.jsx`.
 
@@ -26,7 +26,7 @@ cp .env.example .env
 npm run dev
 ```
 
-The app reads the feature API base URL from `VITE_API_BASE_URL`. In development, QR `checkDevice` requests use Vite's same-origin `/api/` proxy to that base URL. The production default is:
+All .NET API requests and uploaded-image URLs use `VITE_API_BASE_URL`; image URLs use its origin. Change only this variable when switching between UAT and production. The production value is:
 
 ```env
 VITE_API_BASE_URL=https://restaurents-api.cylsys.com/api
@@ -52,11 +52,11 @@ npm run build
 npm run serve
 ```
 
-The server serves `dist/`, provides SPA fallback, and proxies the website and QR endpoints to the domain API.
+The server serves `dist/`, provides SPA fallback, and proxies only Wi-Fi requests. Other API requests use the base URL selected at build time.
 
 ## Deployment
 
-Vercel uses `npm run build` and serves the generated `dist/` directory; its rewrites proxy the website and QR endpoints to production. The packaged Node server provides the same proxy; set `API_BASE_URL` at runtime to point `checkDevice` at UAT or another API. IIS deployments need URL Rewrite and ARR reverse proxy enabled for the `Domain API proxy` rule; update its upstream for non-production deployments. Other API requests continue to go directly to `VITE_API_BASE_URL`, whose CORS configuration must allow the deployed website origin.
+Vercel uses `npm run build` and serves the generated `dist/` directory. The packaged Node server and IIS proxy only Wi-Fi requests; the API selected by `VITE_API_BASE_URL` must allow the deployed website origin through CORS. Set `VITE_API_BASE_URL` in the build environment for UAT or production; no hosting rewrite needs a separate .NET API URL.
 
 Create a release archive with:
 
@@ -67,13 +67,9 @@ npm run package
 ## Environment variables
 
 - `VITE_API_BASE_URL`: upstream API base URL, including `/api`.
-- `API_BASE_URL`: optional runtime override for the packaged Node server's `QR/checkDevice` proxy.
-- Call-waiter endpoints use `VITE_API_BASE_URL`, so UAT/production switches apply to them too.
-- `VITE_DOMAIN_API_BASE_URL`: domain/QR API base used by the Vite development proxy (defaults to the UAT API).
+- All Website, QR, waiter, and feature API requests use `VITE_API_BASE_URL`; uploaded-image URLs use its origin.
 - `VITE_WEBSITE_DOMAIN`: domain used to resolve tenant/company context on localhost; the example config points to the UAT tenant. Live deployments always use the current hostname so multiple domains can share the same build.
-- `DOMAIN_API_BASE_URL`: optional runtime override for the packaged Node server's domain/QR API proxy.
 - `VITE_APP_ENV`: optional environment label shown in build metadata.
-- `VITE_IMAGE_BASE_URL`: optional image host override.
 - `VITE_MENU_APP_URL`, `VITE_WEBSITE_URL`, `VITE_CATEGORIES_URL`: optional external links.
 - Website API `domainsJson` entries for `APP` and `WEBSITE` determine navigation destinations; the configured menu/website URLs remain fallbacks.
 - Dashboard module cards and sections reflect only active modules returned by `Modules/GetHeadreModules`; static cards omitted by the API are hidden, and empty sections (including social sections) are hidden. `MAIN_SECTION` modules are placed into the existing Discover & Dine, Celebrate & Connect, and Entertainment & Services groups; each other active header (including newly added headers and `DINING`) keeps its own section and uses the same dashboard card styling. `ORDER_ONLINE` retains its dedicated partner layout; headers whose name or code identifies social/connect content use the dedicated social layout, even when their label differs from `STAY_CONNECTED`. For returned modules, provided URLs and logos/icons take precedence; matching static cards retain their link or logo when that field is missing. Boolean `isActive`, `bolIsActive`, or `active` fields (and boolean `status`) control visibility; inactive modules are hidden. Modules in `PRIMARY_NAVIGATION` without a URL use an internal page built from their ID and type and retain the current QR/session query context. Fixed built-in links remain available.

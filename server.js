@@ -15,15 +15,6 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, "dist");
 const PORT = Number(process.env.PORT || 3000);
-const DOMAIN_API_BASE = (
-  process.env.DOMAIN_API_BASE_URL ||
-  process.env.VITE_DOMAIN_API_BASE_URL ||
-  "https://restaurents-api.cylsys.com/api"
-).replace(/\/+$/, "");
-const API_BASE = (
-  process.env.API_BASE_URL ||
-  DOMAIN_API_BASE
-).replace(/\/+$/, "");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -65,14 +56,15 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const pathname = decodeURIComponent(url.pathname);
 
-  const domainApiRoutes = new Map([
-    ["/domain-api/WebsiteUrl/by-domain", "/WebsiteUrl/by-domain"],
-    ["/domain-api/QR/qrcontext", "/QR/qrcontext"],
-    ["/domain-api/QR/checkDevice", "/QR/checkDevice"],
+  const apiRoutes = new Map([
+    [
+      "/wifi-api/get-wifi-res",
+      { path: "/api/v1/get-wifi-res", base: "https://linkapi.cylsys.com" },
+    ],
   ]);
-  const domainApiPath = domainApiRoutes.get(pathname);
-  if (domainApiPath) {
-    const allowedMethods = domainApiPath === "/QR/checkDevice" ? ["POST"] : ["GET"];
+  const apiRoute = apiRoutes.get(pathname);
+  if (apiRoute) {
+    const allowedMethods = apiRoute.path === "/QR/checkDevice" ? ["POST"] : ["GET"];
     if (!allowedMethods.includes(req.method)) {
       res.statusCode = 405;
       res.setHeader("Allow", allowedMethods.join(", "));
@@ -81,8 +73,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     try {
-      const apiBase = domainApiPath === "/QR/checkDevice" ? API_BASE : DOMAIN_API_BASE;
-      const upstreamUrl = new URL(`${apiBase}${domainApiPath}`);
+      const upstreamUrl = new URL(`${apiRoute.base}${apiRoute.path}`);
       upstreamUrl.search = url.search;
       const body = req.method === "POST" ? await readRequestBody(req) : undefined;
       const upstreamResponse = await fetch(upstreamUrl, {
@@ -104,17 +95,17 @@ const server = http.createServer(async (req, res) => {
       if (cacheControl) res.setHeader("Cache-Control", cacheControl);
       res.end(Buffer.from(await upstreamResponse.arrayBuffer()));
     } catch (error) {
-      console.error(`[The-desire-lounge] domain API proxy failed: ${error.message}`);
+      console.error(`[The-desire-lounge] API proxy failed: ${error.message}`);
       res.statusCode = 502;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.end(JSON.stringify({ error: "Domain API is unavailable." }));
+      res.end(JSON.stringify({ error: "Upstream API is unavailable." }));
     }
     return;
   }
 
-  if (pathname.startsWith("/domain-api/")) {
+  if (pathname.startsWith("/domain-api/") || pathname.startsWith("/wifi-api/")) {
     res.statusCode = 404;
-    res.end("Domain API route not found");
+    res.end("API route not found");
     return;
   }
 
@@ -151,5 +142,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`[The-desire-lounge] listening on http://localhost:${PORT}`);
-  console.log("[The-desire-lounge] API handling : Redux direct upstream calls");
+  console.log("[The-desire-lounge] API handling : same-origin proxies and direct upstream calls");
 });

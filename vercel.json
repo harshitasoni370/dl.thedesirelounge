@@ -5,16 +5,8 @@
   "framework": "vite",
   "rewrites": [
     {
-      "source": "/domain-api/WebsiteUrl/by-domain",
-      "destination": "https://restaurents-api.cylsys.com/api/WebsiteUrl/by-domain"
-    },
-    {
-      "source": "/domain-api/QR/qrcontext",
-      "destination": "https://restaurents-api.cylsys.com/api/QR/qrcontext"
-    },
-    {
-      "source": "/domain-api/QR/checkDevice",
-      "destination": "https://restaurents-api.cylsys.com/api/QR/checkDevice"
+      "source": "/wifi-api/get-wifi-res",
+      "destination": "https://linkapi.cylsys.com/api/v1/get-wifi-res"
     },
     { "source": "/(.*)", "destination": "/index.html" }
   ],

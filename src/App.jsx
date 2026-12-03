@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pages, pageClasses } from "./pages";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
@@ -13,21 +13,33 @@ import {
   selectDeviceId,
   checkDevice,
   selectCheckDevice,
-  selectIsReturningCustomer,
+  selectReturningCustomerStatus,
   selectReturningCustomer,
 } from "./store/slices/qrContextSlice";
 import { selectMembership } from "./store/slices/membershipSlice";
 import { selectHeaderModules } from "./store/slices/modulesSlice";
 import { selectCardModule } from "./store/slices/cardModuleSlice";
 import { selectPackageModule } from "./store/slices/packageSlice";
+import { submitReservation } from "./store/slices/reservationSlice";
 import ExclusiveOffersPage from "./pages/ExclusiveOffersPage";
 import FreeWifiPage from "./pages/FreeWifiPage";
 import CallWaiterPage from "./pages/CallWaiterPage";
 import { URLS } from "./config/urls";
 import { getImageUrl } from "./utils/imageUrl";
-import { fetchWebsiteByDomainApi } from "./utils/qrApi";
+import { fetchWebsiteByDomainApi, fetchWifiSettingsApi } from "./utils/qrApi";
 import { getDomainUrl, getWebsiteDomain } from "./utils/domainUrls";
-import { hasExitedWifiSession } from "./utils/wifiSettings";
+import {
+  buildBackgroundCss,
+  buildMediaUrl,
+  getWebsiteConfigData,
+  updateWebsiteBackground,
+  WEBSITE_BACKGROUND_STYLE_ID,
+} from "./utils/websiteMedia";
+import {
+  hasActiveWifiSession as isWifiSessionActive,
+  normalizeWifiSettings,
+} from "./utils/wifiSettings";
+import { lockBodyScrollOnMobile } from "./utils/bodyScrollLock";
 import { getLoungeNavigation } from "./config/navigation";
 import { getModuleContentType } from "./utils/moduleRouting";
 import DynamicModulePage from "./pages/DynamicModulePage";
@@ -41,6 +53,7 @@ import {
   getPackageCheckoutDetails,
   getRequestContext,
   hasMatchingParams,
+  isQrEntry,
   initReservation,
   isReservationTrigger,
   normalizePath,
@@ -70,7 +83,7 @@ function AppContent() {
   const qrContextBlocked = [TABLE_OCCUPIED_ERROR, QR_SESSION_DEVICE_MISMATCH_ERROR].includes(qrContextError);
   const deviceId = useSelector(selectDeviceId);
   const deviceCheck = useSelector(selectCheckDevice);
-  const isRegisteredCustomer = useSelector(selectIsReturningCustomer);
+  const returningCustomerStatus = useSelector(selectReturningCustomerStatus);
   const returningCustomer = useSelector(selectReturningCustomer);
   const membershipState = useSelector(selectMembership);
   const headerModulesState = useSelector(selectHeaderModules);
@@ -83,9 +96,14 @@ function AppContent() {
   const wifiCheckKey = useRef(null);
   const wifiWaitingForExistingCheck = useRef(false);
   const wifiReservationRedirected = useRef(false);
+  const reservationCheckoutRedirected = useRef("");
   const [wifiAccessStatus, setWifiAccessStatus] = useState("idle");
   const [wifiAccessError, setWifiAccessError] = useState("");
   const [wifiCheckAttempt, setWifiCheckAttempt] = useState(0);
+  const [wifiSettings, setWifiSettings] = useState(null);
+  const [wifiSettingsStatus, setWifiSettingsStatus] = useState("idle");
+  const [wifiSettingsError, setWifiSettingsError] = useState("");
+  const [wifiSettingsRetry, setWifiSettingsRetry] = useState(0);
   const [websiteInfo, setWebsiteInfo] = useState(null);
   const [websiteConfigStatus, setWebsiteConfigStatus] = useState("loading");
   const [websiteConfigError, setWebsiteConfigError] = useState("");
@@ -104,6 +122,13 @@ function AppContent() {
     "";
   const dynamicModuleName = moduleQuery.get("moduleName") || "";
   const dynamicModuleSubtitle = moduleQuery.get("moduleSubtitle") || "";
+  const isReserveTableModulePage =
+    isDynamicModulePage &&
+    !isQrEntry(location.search) &&
+    (
+      dynamicModuleName.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ") === "reserve a table" ||
+      path.endsWith("/reserve-a-table")
+    );
   const menuAppUrl = useMemo(
     () => getDomainUrl(websiteInfo, "APP", URLS.app.menuApp),
     [websiteInfo],
@@ -118,6 +143,11 @@ function AppContent() {
   const hasWebsiteConfig = websiteConfigDomain === websiteDomain;
   const siteName = websiteInfo?.siteName?.trim();
   const logoUrl = websiteInfo?.logoUrl ? getImageUrl(websiteInfo.logoUrl) : "";
+  // by-domain API backgroundUrl is used on every page (static image when it is empty/null/{}).
+  const backgroundUrl = useMemo(
+    () => buildMediaUrl(websiteInfo?.backgroundUrl, getImageUrl, window.location.origin),
+    [websiteInfo],
+  );
   const escapedSiteName = escapeHtml(siteName || "");
   const tenantPhone = String(websiteInfo?.phone || "").replace(/\D/g, "");
   const countryDigits = String(websiteInfo?.countryCode || "").replace(/\D/g, "");
@@ -147,23 +177,16 @@ function AppContent() {
     return `?${params.toString()}`;
   })();
   const wifiCompanyId =
-    websiteInfo?.companyId ||
+    resolveParam(searchWithDevice, "companyId") ||
     qrContext?.data?.companyId ||
-    resolveParam(searchWithDevice, "companyId");
-  const wifiSsid = import.meta.env.VITE_WIFI_SSID || "";
-  const wifiPassword = import.meta.env.VITE_WIFI_PASSWORD || "";
-  const wifiSecurityType = import.meta.env.VITE_WIFI_SECURITY_TYPE || "WPA";
-  const staticWifiSettings = {
-    ssid: wifiSsid,
-    password: wifiPassword,
-    securityType: wifiSecurityType,
-    instructions: import.meta.env.VITE_WIFI_INSTRUCTIONS || "",
-    enabled: Boolean(
-      wifiSsid && (wifiSecurityType.toLowerCase() === "nopass" || wifiPassword),
-    ),
-  };
-  const wifiVisitHasExited =
-    hasExitedWifiSession(qrContext?.data) || hasExitedWifiSession(deviceCheck?.data);
+    websiteInfo?.companyId;
+  const wifiDeviceRequestKey = JSON.stringify([deviceId, wifiCompanyId]);
+  const hasActiveWifiSession =
+    (qrContext?.deviceId === deviceId && isWifiSessionActive(qrContext?.data)) ||
+    (deviceCheck.status === "succeeded" &&
+      deviceCheck.checkedKey === wifiDeviceRequestKey &&
+      isWifiSessionActive(deviceCheck.data));
+  const canAccessWifi = returningCustomerStatus === true || hasActiveWifiSession;
   const hasTenantContext = Boolean(
     resolveParam(searchWithDevice, "companyId") && resolveParam(searchWithDevice, "branchId"),
   );
@@ -276,6 +299,14 @@ function AppContent() {
     setWifiAccessStatus("loading");
     setWifiAccessError("");
 
+    if (
+      deviceCheck.status === "succeeded" &&
+      deviceCheck.checkedKey === requestKey
+    ) {
+      setWifiAccessStatus("succeeded");
+      return;
+    }
+
     if (deviceCheck.status === "loading" && deviceCheck.requestKey === requestKey) {
       wifiWaitingForExistingCheck.current = true;
       return;
@@ -294,6 +325,7 @@ function AppContent() {
   }, [
     deviceCheck.requestKey,
     deviceCheck.status,
+    deviceCheck.checkedKey,
     deviceId,
     dispatch,
     path,
@@ -328,7 +360,8 @@ function AppContent() {
     if (
       path !== "/free-wifi" ||
       wifiAccessStatus !== "succeeded" ||
-      isRegisteredCustomer ||
+      returningCustomerStatus !== false ||
+      hasActiveWifiSession ||
       wifiReservationRedirected.current
     ) {
       return;
@@ -350,20 +383,54 @@ function AppContent() {
   }, [
     deviceId,
     headerModulesState.items,
-    isRegisteredCustomer,
     menuAppUrl,
     path,
     qrContext,
     returningCustomer,
+    returningCustomerStatus,
+    hasActiveWifiSession,
     searchWithDevice,
     wifiAccessStatus,
   ]);
+
+  useEffect(() => {
+    if (path !== "/free-wifi" || !canAccessWifi) {
+      setWifiSettings(null);
+      setWifiSettingsStatus("idle");
+      setWifiSettingsError("");
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setWifiSettings(null);
+    setWifiSettingsStatus("loading");
+    setWifiSettingsError("");
+
+    fetchWifiSettingsApi(websiteDomain, { signal: controller.signal })
+      .then(normalizeWifiSettings)
+      .then((settings) => {
+        if (controller.signal.aborted) return;
+        setWifiSettings(settings);
+        setWifiSettingsStatus("succeeded");
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setWifiSettingsError(error.message || "We couldn’t load the Wi-Fi details.");
+        setWifiSettingsStatus("failed");
+      });
+
+    return () => controller.abort();
+  }, [canAccessWifi, path, websiteDomain, wifiSettingsRetry]);
 
   const retryWifiAccessCheck = () => {
     wifiCheckKey.current = null;
     wifiWaitingForExistingCheck.current = false;
     setWifiAccessStatus("idle");
     setWifiCheckAttempt((attempt) => attempt + 1);
+  };
+
+  const retryWifiSettings = () => {
+    setWifiSettingsRetry((attempt) => attempt + 1);
   };
 
   useEffect(() => {
@@ -375,10 +442,7 @@ function AppContent() {
 
     fetchWebsiteByDomainApi(websiteDomain, { signal: controller.signal })
       .then((response) => {
-        const data = response?.data && typeof response.data === "object" ? response.data : response;
-        if (!data || typeof data !== "object" || Array.isArray(data)) {
-          throw new Error("Website configuration API returned an invalid response.");
-        }
+        const data = getWebsiteConfigData(response);
         setWebsiteInfo(data);
         setWebsiteConfigStatus("succeeded");
       })
@@ -391,6 +455,48 @@ function AppContent() {
 
     return () => controller.abort();
   }, [websiteDomain, websiteConfigRetry]);
+
+  useEffect(() => {
+    let active = true;
+    let inFlight = false;
+    let controller;
+
+    const refreshBackground = async () => {
+      if (!active || inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      controller = new AbortController();
+
+      try {
+        const response = await fetchWebsiteByDomainApi(websiteDomain, {
+          signal: controller.signal,
+        });
+        if (!active) return;
+        setWebsiteInfo((current) => updateWebsiteBackground(current, response));
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          console.error(`Unable to refresh website background for ${websiteDomain}:`, error);
+        }
+      } finally {
+        inFlight = false;
+        controller = null;
+      }
+    };
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") refreshBackground();
+    };
+    const intervalId = window.setInterval(refreshBackground, 30000);
+    window.addEventListener("focus", refreshBackground);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshBackground);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      controller?.abort();
+    };
+  }, [websiteDomain]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -434,6 +540,37 @@ function AppContent() {
     }
   }, [websiteInfo, siteName, logoUrl]);
 
+  // Preload changed backgrounds before swapping them so the current image stays visible.
+  useLayoutEffect(() => {
+    const removeStyle = () => document.getElementById(WEBSITE_BACKGROUND_STYLE_ID)?.remove();
+    if (!backgroundUrl) {
+      removeStyle();
+      return undefined;
+    }
+
+    let cancelled = false;
+    const probe = new Image();
+    probe.onload = () => {
+      if (cancelled) return;
+      let style = document.getElementById(WEBSITE_BACKGROUND_STYLE_ID);
+      if (!style) {
+        style = document.createElement("style");
+        style.id = WEBSITE_BACKGROUND_STYLE_ID;
+        document.head.appendChild(style);
+      }
+      style.textContent = buildBackgroundCss(backgroundUrl);
+    };
+    probe.onerror = () =>
+      console.error(`Website background image could not be loaded: ${backgroundUrl}`);
+    probe.src = backgroundUrl;
+
+    return () => {
+      cancelled = true;
+      probe.onerror = null;
+      probe.onload = null;
+    };
+  }, [backgroundUrl]);
+
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -474,7 +611,7 @@ function AppContent() {
           if (direct) {
             link.dataset.moduleDestination = "true";
             if (/^https?:\/\//i.test(href)) {
-              link.target = "_blank";
+              link.target = "_self";
               link.rel = "noopener noreferrer";
             }
           }
@@ -483,8 +620,16 @@ function AppContent() {
       });
     }
 
+    let unlockBodyScroll = null;
+
     const setOpen = (open) => {
       if (!toggle || !drawer) return;
+      if (open && !unlockBodyScroll) {
+        unlockBodyScroll = lockBodyScrollOnMobile();
+      } else if (!open && unlockBodyScroll) {
+        unlockBodyScroll();
+        unlockBodyScroll = null;
+      }
       toggle.setAttribute("aria-expanded", String(open));
       toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
       drawer.hidden = !open;
@@ -511,14 +656,46 @@ function AppContent() {
     });
     if (location.hash === "#reserve") setReservationOpen(true);
 
+    const onModuleReservation = (event) => {
+      const target = event.target instanceof Element
+        ? event.target.closest('a[data-reservation-checkout="true"]')
+        : null;
+      if (!target) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openReservation(
+        searchWithDevice,
+        path,
+        qrContext,
+        setOpen,
+        deviceId,
+        headerModulesState.items,
+        returningCustomer,
+        menuAppUrl,
+      );
+    };
+    root.addEventListener("click", onModuleReservation, true);
+
     const links = [...root.querySelectorAll("a")];
     const onLink = (e) => {
       const link = e.currentTarget;
       const href = link.getAttribute("href");
+      const linkLabel = link.querySelector("h2, strong")?.textContent?.trim().toLowerCase()
+        || link.textContent?.trim().toLowerCase();
+      if (linkLabel === "events" || href === eventsUrl) {
+        e.preventDefault();
+        const targetUrl = new URL(eventsUrl);
+        const currentParams = new URLSearchParams(searchWithDevice);
+        currentParams.forEach((value, key) => {
+          if (!targetUrl.searchParams.has(key)) targetUrl.searchParams.set(key, value);
+        });
+        window.location.assign(targetUrl.toString());
+        return;
+      }
       if (link.dataset.moduleDestination === "true") return;
       if (link.closest("#order-online, #connect-social")) return;
       const isWifiLink =
-        link.querySelector("h2")?.textContent?.trim().toLowerCase() === "free wi-fi";
+        link.querySelector("h2, strong")?.textContent?.trim().toLowerCase() === "free wi-fi";
       if (isWifiLink) {
         e.preventDefault();
         navigate(`/free-wifi${searchWithDevice}`);
@@ -684,6 +861,7 @@ function AppContent() {
     return () => {
       toggle?.removeEventListener("click", onToggle);
       backdrop?.removeEventListener("click", onBackdrop);
+      root.removeEventListener("click", onModuleReservation, true);
       links.forEach(a => a.removeEventListener("click", onLink));
       buttons.forEach((button) => button.removeEventListener("click", onButton));
       reservationModal?.querySelectorAll("[data-reserve-close]").forEach((element) => {
@@ -691,6 +869,7 @@ function AppContent() {
       });
       forms.forEach(f => f.removeEventListener("submit", onSubmit));
       cleanupReservation();
+      setOpen(false);
       document.body.classList.remove("lounge-drawer-open");
     };
   }, [
@@ -760,6 +939,61 @@ function AppContent() {
   });
 
   useEffect(() => {
+    if (!isReserveTableModulePage) {
+      reservationCheckoutRedirected.current = "";
+      return;
+    }
+
+    const checkoutDeviceId = resolveParam(location.search, "deviceId") || deviceId;
+    if (
+      qrContextBlocked ||
+      qrContextStatus === "idle" ||
+      qrContextStatus === "loading" ||
+      websiteConfigStatus === "loading" ||
+      (checkoutDeviceId === deviceId &&
+        wifiCompanyId &&
+        deviceCheck.status === "idle") ||
+      (deviceCheck.status === "loading" &&
+        checkoutDeviceId === deviceId &&
+        deviceCheck.requestKey === JSON.stringify([deviceId, wifiCompanyId]))
+    ) {
+      return;
+    }
+
+    const redirectKey = `${location.pathname}${location.search}`;
+    if (reservationCheckoutRedirected.current === redirectKey) return;
+    reservationCheckoutRedirected.current = redirectKey;
+
+    openReservation(
+      searchWithDevice,
+      "/",
+      qrContext,
+      () => {},
+      checkoutDeviceId,
+      headerModulesState.items,
+      returningCustomer,
+      menuAppUrl,
+    );
+  }, [
+    deviceCheck.requestKey,
+    deviceCheck.status,
+    deviceId,
+    headerModulesState.items,
+    isReserveTableModulePage,
+    location.pathname,
+    location.search,
+    menuAppUrl,
+    path,
+    qrContext,
+    qrContextBlocked,
+    qrContextStatus,
+    returningCustomer,
+    searchWithDevice,
+    websiteConfigStatus,
+    wifiCompanyId,
+  ]);
+
+  useEffect(() => {
     if (path !== "/menu") return;
     if (qrContextBlocked) return;
     const hasFreshContext = qrContext?.data && hasMatchingParams(searchWithDevice, qrContext.params);
@@ -784,14 +1018,15 @@ function AppContent() {
       <FreeWifiPage
         siteName={siteName}
         logoUrl={logoUrl}
-        wifiSettings={staticWifiSettings}
+        wifiSettings={wifiSettings}
+        wifiSettingsStatus={wifiSettingsStatus}
+        wifiSettingsError={wifiSettingsError}
         accessStatus={wifiAccessStatus}
         accessError={wifiAccessError}
-        isReturningCustomer={isRegisteredCustomer}
-        isVisitExited={wifiVisitHasExited}
+        isReturningCustomer={canAccessWifi ? true : returningCustomerStatus}
         onRetry={retryWifiAccessCheck}
+        onRetryWifiSettings={retryWifiSettings}
         homeHref={`/${searchWithDevice}`}
-        reservationHref={`/${searchWithDevice}#reserve`}
       />
     );
   }
@@ -818,14 +1053,58 @@ function AppContent() {
 
   if (path === "/call-waiter") {
     const requestContext = getRequestContext(searchWithDevice, qrContext);
+    const canSubmitCallWaiterDirectly = Boolean(
+      returningCustomerStatus === true &&
+      returningCustomer?.guestName &&
+      returningCustomer?.mobile,
+    );
+    const isCheckingCallWaiterCustomer = Boolean(
+      deviceId &&
+      (requestContext.companyId || websiteInfo?.companyId) &&
+      ["idle", "loading"].includes(deviceCheck.status),
+    );
     return (
       <CallWaiterPage
         siteName={siteName}
         logoUrl={logoUrl}
         companyId={requestContext.companyId || websiteInfo?.companyId || ""}
         branchId={requestContext.branchId || websiteInfo?.branchId || ""}
+        isReturningCustomer={canSubmitCallWaiterDirectly}
+        isCheckingCustomer={isCheckingCallWaiterCustomer}
         homeHref={`/${searchWithDevice}`}
-        onContinue={({ specialRequest, reservationTitle, reservationDetails }) =>
+        onContinue={async ({ specialRequest, reservationTitle, reservationDetails }) => {
+          if (canSubmitCallWaiterDirectly) {
+            const result = await dispatch(
+              submitReservation({
+                payload: {
+                  companyId: requestContext.companyId || websiteInfo?.companyId || "",
+                  branchId: requestContext.branchId || websiteInfo?.branchId || "",
+                  moduleId: requestContext.moduleId || "",
+                  guestName: returningCustomer.guestName,
+                  countryCode: returningCustomer.countryCode || websiteInfo?.countryCode || "",
+                  mobile: returningCustomer.mobile,
+                  email: returningCustomer.email || "",
+                  dateOfBirth: returningCustomer.dateOfBirth || null,
+                  guestCount: 1,
+                  reservationDateTime: new Date().toISOString(),
+                  reservationTitle: reservationDetails.category || reservationTitle,
+                  tableId: requestContext.tableId || "",
+                  specialRequest,
+                  extraDetails: reservationDetails,
+                },
+                tableSessionId: requestContext.tableSessionId,
+                deviceId,
+              }),
+            ).unwrap();
+
+            if (result?.success === false || result?.Success === false) {
+              throw new Error(
+                result.message || result.Message || "Unable to submit the waiter request.",
+              );
+            }
+            return;
+          }
+
           redirectToReservationPage(
             searchWithDevice,
             path,
@@ -837,13 +1116,19 @@ function AppContent() {
             specialRequest,
             reservationTitle,
             reservationDetails,
-          )
-        }
+          );
+        }}
       />
     );
   }
 
-
+  if (isReserveTableModulePage) {
+    return (
+      <div className="lounge-page lounge-page--redirect" role="status" aria-live="polite">
+        <p className="bg-loading">Opening reservation checkout...</p>
+      </div>
+    );
+  }
 
   if (isDynamicModulePage) {
     const isLoyaltyModule = /loyalty|reward/i.test(dynamicModuleName);

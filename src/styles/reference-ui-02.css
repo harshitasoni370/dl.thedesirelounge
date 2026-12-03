@@ -125,6 +125,19 @@
   object-fit: fill;
 }
 
+/* Offer slides coming from the website API (image-only banners) */
+.dashboard-offer__slide--media {
+  padding: 0;
+}
+
+.dashboard-offer__slide--media::before {
+  display: none;
+}
+
+.dashboard-offer__slide--media .dashboard-offer__image {
+  object-fit: cover;
+}
+
 .dashboard-offer__slide > :not(.dashboard-offer__image) {
   position: relative;
   z-index: 2;
@@ -717,4 +730,3 @@
     animation: none;
   }
 }
-

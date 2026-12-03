@@ -34,6 +34,14 @@ export async function fetchWebsiteByDomainApi(domain, { signal } = {}) {
   return apiRequest(API.upstream.websiteByDomain, {
     params: { domain },
     signal,
+    cache: "no-store",
+  });
+}
+
+export async function fetchWifiSettingsApi(domain, { signal } = {}) {
+  return apiRequest(API.upstream.wifiSettings, {
+    params: { domain: String(domain || "").replace(/^(?:dl|www)\./i, "") },
+    signal,
   });
 }
 

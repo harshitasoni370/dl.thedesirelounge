@@ -43,7 +43,7 @@ function initDrawer() {
 
 function goToBook(id = "any") {
   const url = BOOK_URLS[id] || BOOK_URLS.any;
-  window.open(url, "_blank", "noopener,noreferrer");
+  window.location.assign(url);
 }
 
 function initBrowse() {

@@ -12,15 +12,9 @@ const menuAppUrl = import.meta.env.VITE_MENU_APP_URL || defaultMenuAppUrl;
 const environment =
   import.meta.env.VITE_APP_ENV || (import.meta.env.MODE === "production" ? "production" : "uat");
 
-/**
- * UPSTREAM_BASE -> browser se directly call hone wali .NET API.
- * API calls Redux thunks se isi configured base URL par jaati hain; same-origin
- * server-side API route ki zaroorat nahi hai.
- */
-const CONFIGURED_API_BASE = (
-  import.meta.env.VITE_API_BASE_URL || "https://restaurents-api.cylsys.com/api"
-).replace(/\/+$/, "");
-const DOMAIN_API_PROXY_BASE = "/domain-api";
+// One API root controls Website, QR, and feature requests in every environment.
+const CONFIGURED_API_BASE = import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, "");
+const API_ORIGIN = new URL(CONFIGURED_API_BASE).origin;
 const UPSTREAM_BASE = import.meta.env.DEV
   ? (import.meta.env.VITE_API_PROXY_BASE || "/api").replace(/\/+$/, "")
   : CONFIGURED_API_BASE;
@@ -32,9 +26,10 @@ export const API = {
   upstreamBase: UPSTREAM_BASE,
   waiterBase: WAITER_API_BASE,
   upstream: {
-    websiteByDomain: `${DOMAIN_API_PROXY_BASE}/WebsiteUrl/by-domain`,
-    qrContext: `${DOMAIN_API_PROXY_BASE}/QR/qrcontext`,
-    qrCheckDevice: `${import.meta.env.DEV ? UPSTREAM_BASE : DOMAIN_API_PROXY_BASE}/QR/checkDevice`,
+    websiteByDomain: `${UPSTREAM_BASE}/WebsiteUrl/by-domain`,
+    qrContext: `${UPSTREAM_BASE}/QR/qrcontext`,
+    qrCheckDevice: `${UPSTREAM_BASE}/QR/checkDevice`,
+    wifiSettings: "/wifi-api/get-wifi-res",
     playstationGames: `${UPSTREAM_BASE}/Playstation/Playstationgamelist`,
     boardGames: `${UPSTREAM_BASE}/BoardGame/Boardgamelist`,
     customMoments: `${UPSTREAM_BASE}/CustomMoment/GetCustomMoments`,
@@ -109,9 +104,7 @@ export const URLS = {
   assets: {
     menu: "/assets/data/menu.json",
     boardGames: "/assets/data/board-games.json",
-    imageBase: (
-      import.meta.env.VITE_IMAGE_BASE_URL || "https://restaurents-api.cylsys.com"
-    ).replace(/\/+$/, ""),
+    imageBase: API_ORIGIN,
   },
   environment,
 };

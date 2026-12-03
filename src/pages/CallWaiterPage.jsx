@@ -12,6 +12,8 @@ export default function CallWaiterPage({
   logoUrl,
   companyId,
   branchId,
+  isReturningCustomer = false,
+  isCheckingCustomer = false,
   homeHref = "/",
   onContinue,
 }) {
@@ -22,6 +24,8 @@ export default function CallWaiterPage({
   const [selectedIds, setSelectedIds] = useState([]);
   const [note, setNote] = useState("");
   const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [requestSubmitted, setRequestSubmitted] = useState(false);
   const venueName = siteName || "DESIRE";
   const isOtherSelected = types.some(
     (type) => selectedIds.includes(type.id) && type.name.trim().toLowerCase() === "other",
@@ -59,8 +63,13 @@ export default function CallWaiterPage({
     setSubmitError("");
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    if (isCheckingCustomer) {
+      setSubmitError("Please wait while we verify your guest details.");
+      return;
+    }
+
     const selectedReasons = types
       .filter((type) => selectedIds.includes(type.id))
       .map((type) => type.name);
@@ -96,7 +105,16 @@ export default function CallWaiterPage({
       .filter(Boolean)
       .join(" ");
 
-    onContinue({ specialRequest, reservationTitle, reservationDetails });
+    setIsSubmitting(true);
+    setSubmitError("");
+    try {
+      await onContinue({ specialRequest, reservationTitle, reservationDetails });
+      if (isReturningCustomer) setRequestSubmitted(true);
+    } catch (error) {
+      setSubmitError(readErrorMessage(error, "Unable to submit the waiter request. Please try again."));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -205,11 +223,22 @@ export default function CallWaiterPage({
                   {submitError}
                 </p>
               )}
+              {requestSubmitted && (
+                <p className="call-waiter-note" role="status">
+                  Your waiter request has been sent.
+                </p>
+              )}
 
               <button
                 className="call-waiter-submit"
                 type="submit"
-                disabled={typesStatus !== "succeeded" || types.length === 0}
+                disabled={
+                  typesStatus !== "succeeded" ||
+                  types.length === 0 ||
+                  isCheckingCustomer ||
+                  isSubmitting ||
+                  requestSubmitted
+                }
               >
                 <span className="call-waiter-submit__icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -217,7 +246,13 @@ export default function CallWaiterPage({
                     <path d="M10 21a2 2 0 0 0 4 0" />
                   </svg>
                 </span>
-                Continue to reservation
+                {isCheckingCustomer
+                  ? "Checking guest details…"
+                  : isSubmitting
+                    ? isReturningCustomer ? "Submitting request…" : "Continuing…"
+                    : requestSubmitted
+                      ? "Request submitted"
+                      : isReturningCustomer ? "Submit request" : "Continue to registration"}
               </button>
             </form>
           </section>

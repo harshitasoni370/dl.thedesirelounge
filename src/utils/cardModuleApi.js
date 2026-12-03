@@ -1,5 +1,6 @@
 import { apiRequest } from "./apiClient";
 import { API } from "../config/urls";
+import { getImageUrl } from "./imageUrl";
 
 function unwrapCards(payload) {
   if (Array.isArray(payload)) return payload;
@@ -94,9 +95,8 @@ export function normalizeCardModule(payload) {
           card.priceValue ??
           (typeof card.decPrice === "number" ? card.decPrice : null),
         currency: asText(card.currency, "AED"),
-        imageUrl: asText(card.strImagePath || card.imageUrl || card.image || card.thumbnail || card.icon).replace(
-          /^Image\//,
-         `${ import.meta.env.VITE_IMAGE_BASE_URL}/Image/`,
+        imageUrl: getImageUrl(
+          asText(card.strImagePath || card.imageUrl || card.image || card.thumbnail || card.icon),
         ),
         status,
         statusOriginal: status,
