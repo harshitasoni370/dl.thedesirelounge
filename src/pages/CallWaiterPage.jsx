@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoungePageHeader from "../components/LoungePageHeader";
 import { fetchWaiterTypes } from "../utils/waiterApi";
 
 function readErrorMessage(error, fallback) {
@@ -7,14 +8,37 @@ function readErrorMessage(error, fallback) {
     : fallback;
 }
 
+function getServiceIcon(name) {
+  const service = name.toLowerCase();
+  if (service.includes("waiter")) return "🔔";
+  if (service.includes("manager")) return "👤";
+  if (service.includes("power bank") || service.includes("charger")) return "🔋";
+  if (service.includes("water")) return "💧";
+  if (service.includes("tissue") || service.includes("napkin")) return "🧻";
+  if (service.includes("cutlery")) return "🍴";
+  if (service.includes("clean")) return "🧹";
+  if (service.includes("ac") || service.includes("air")) return "❄️";
+  if (service.includes("wi-fi") || service.includes("wifi")) return "📶";
+  if (service.includes("bill")) return "🧾";
+  if (service.includes("takeaway")) return "🥡";
+  if (service.includes("deliver")) return "🛵";
+  return "✦";
+}
+
 export default function CallWaiterPage({
   siteName,
   logoUrl,
   companyId,
   branchId,
-  isReturningCustomer = false,
   isCheckingCustomer = false,
   homeHref = "/",
+  tableId = "",
+  tableName = "",
+  tableLocked = false,
+  tables = [],
+  tableStatus = "idle",
+  tableError = "",
+  onTableChange,
   onContinue,
 }) {
   const [types, setTypes] = useState([]);
@@ -27,9 +51,6 @@ export default function CallWaiterPage({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [requestSubmitted, setRequestSubmitted] = useState(false);
   const venueName = siteName || "DESIRE";
-  const isOtherSelected = types.some(
-    (type) => selectedIds.includes(type.id) && type.name.trim().toLowerCase() === "other",
-  );
 
   useEffect(() => {
     if (!companyId || !branchId) {
@@ -69,16 +90,15 @@ export default function CallWaiterPage({
       setSubmitError("Please wait while we verify your guest details.");
       return;
     }
-
-    const selectedReasons = types
-      .filter((type) => selectedIds.includes(type.id))
-      .map((type) => type.name);
-    if (!selectedReasons.length) {
-      setSubmitError("Please select at least one reason.");
+    if (!tableId) {
+      setSubmitError("Select your table before sending a service request.");
       return;
     }
-    if (isOtherSelected && !note.trim()) {
-      setSubmitError("Please provide additional information for Other.");
+
+    const selectedTypes = types.filter((type) => selectedIds.includes(type.id));
+    const selectedReasons = selectedTypes.map((type) => type.name);
+    if (!selectedReasons.length) {
+      setSubmitError("Please select at least one service.");
       return;
     }
 
@@ -91,6 +111,7 @@ export default function CallWaiterPage({
       category: "CALL_WAITER",
       bookingType: "Call Waiter",
       reasons: selectedReasons,
+      requestTypes: selectedTypes.map(({ id, name }) => ({ id, name })),
       note: note.trim(),
       selectedItem: {
         id: "call-waiter-reason",
@@ -109,7 +130,7 @@ export default function CallWaiterPage({
     setSubmitError("");
     try {
       await onContinue({ specialRequest, reservationTitle, reservationDetails });
-      if (isReturningCustomer) setRequestSubmitted(true);
+      setRequestSubmitted(true);
     } catch (error) {
       setSubmitError(readErrorMessage(error, "Unable to submit the waiter request. Please try again."));
     } finally {
@@ -130,26 +151,14 @@ export default function CallWaiterPage({
       </div>
 
       <div className="lounge-shell bg-games-shell call-waiter-shell">
-        <header className="lounge-header">
-          <a className="logo lounge-header__logo" href={homeHref} aria-label={`${venueName} home`}>
-            {logoUrl && <img className="logo__mark" src={logoUrl} alt="" width="48" height="48" />}
-            <span className="logo__copy">
-              <span className="logo__text">{venueName}</span>
-              <span className="logo__tag">SHEESHA LOUNGE</span>
-            </span>
-          </a>
-          <a className="bg-games-back" href={homeHref} aria-label="Back to Digital Lounge">
-            <span aria-hidden="true">‹</span>
-            <span>Lounge</span>
-          </a>
-        </header>
+        <LoungePageHeader siteName={venueName} logoUrl={logoUrl} homeHref={homeHref} />
 
         <main id="main" className="lounge-main bg-games-main call-waiter-main">
           <section className="lounge-hero call-waiter-hero" aria-labelledby="waiter-heading">
             <p className="lounge-hero__welcome">Assistance</p>
-            <h1 id="waiter-heading" className="lounge-hero__title">Call Waiter</h1>
+            <h1 id="waiter-heading" className="lounge-hero__title">Call Waiter / Request Service</h1>
             <p className="lounge-hero__copy">
-              Select why you need us and enter your request. Our team will be with you shortly.
+              Choose one or more services. Add an optional note, and our team will be with you shortly.
             </p>
           </section>
 
@@ -161,8 +170,29 @@ export default function CallWaiterPage({
             </div>
 
             <form className="call-waiter-form" onSubmit={handleSubmit}>
+              <label className="call-waiter-field" htmlFor="waiter-table">
+                <span>Table number *</span>
+                <select
+                  id="waiter-table"
+                  name="tableId"
+                  value={tableId}
+                  onChange={(event) => onTableChange?.(event.target.value)}
+                  disabled={tableLocked || (tableStatus !== "succeeded" && !tableId)}
+                  required
+                  title={tableLocked ? "Table is locked to the scanned QR code." : tableError}
+                >
+                  <option value="">Select your table</option>
+                  {tables.map((table) => (
+                    <option key={table.id} value={table.id}>{table.name}</option>
+                  ))}
+                  {tableId && !tables.some((table) => table.id === tableId) && (
+                    <option value={tableId}>{tableName || "Current table"}</option>
+                  )}
+                </select>
+                {tableError && <small role="alert">{tableError}</small>}
+              </label>
               <fieldset className="call-waiter-reasons">
-                <legend className="call-waiter-reasons__label">Select one or more reasons *</legend>
+                <legend className="call-waiter-reasons__label">Select one or more services *</legend>
                 {typesStatus === "loading" && (
                   <p className="call-waiter-note" role="status">Loading request types…</p>
                 )}
@@ -184,32 +214,30 @@ export default function CallWaiterPage({
                   </p>
                 )}
                 {typesStatus === "succeeded" && types.map((type) => (
-                  <label className="call-waiter-option" key={type.id}>
-                    <input
-                      type="checkbox"
-                      name="requestTypeIds"
-                      value={type.id}
-                      checked={selectedIds.includes(type.id)}
-                      onChange={() => toggleRequestType(type.id)}
-                    />
-                    <span className="call-waiter-option__box" aria-hidden="true" />
+                  <button
+                    className={`call-waiter-option${selectedIds.includes(type.id) ? " is-selected" : ""}`}
+                    key={type.id}
+                    type="button"
+                    aria-pressed={selectedIds.includes(type.id)}
+                    onClick={() => toggleRequestType(type.id)}
+                  >
+                    <span className="call-waiter-option__icon" aria-hidden="true">{getServiceIcon(type.name)}</span>
                     <span className="call-waiter-option__text">
                       <strong>{type.name}</strong>
                       {type.description && <small>{type.description}</small>}
                     </span>
-                  </label>
+                  </button>
                 ))}
               </fieldset>
 
               <label className="call-waiter-field" htmlFor="waiter-note">
-                <span>Additional note <em>({isOtherSelected ? "required for Other" : "optional"})</em></span>
+                <span>Additional note <em>(optional)</em></span>
                 <textarea
                   id="waiter-note"
                   name="note"
                   rows="3"
                   maxLength="200"
                   placeholder="Anything else we should know?"
-                  required={isOtherSelected}
                   value={note}
                   onChange={(event) => {
                     setNote(event.target.value);
@@ -249,10 +277,10 @@ export default function CallWaiterPage({
                 {isCheckingCustomer
                   ? "Checking guest details…"
                   : isSubmitting
-                    ? isReturningCustomer ? "Submitting request…" : "Continuing…"
+                    ? "Submitting request…"
                     : requestSubmitted
                       ? "Request submitted"
-                      : isReturningCustomer ? "Submit request" : "Continue to registration"}
+                    : "Submit request"}
               </button>
             </form>
           </section>

@@ -1,3 +1,30 @@
+export function getDefaultMenuAppUrl(hostname, configuredWebsiteDomain) {
+  const host = String(hostname || "").toLowerCase();
+  const tenantDomain = host.replace(/^(dl-|dl\.|www\.)/i, "");
+  const isLocalHost =
+    !tenantDomain ||
+    tenantDomain === "localhost" ||
+    tenantDomain === "::1" ||
+    /^127\./.test(tenantDomain) ||
+    tenantDomain.endsWith(".localhost");
+
+  if (isLocalHost) {
+    const configuredHost = String(configuredWebsiteDomain || "").toLowerCase();
+    if (
+      configuredHost &&
+      configuredHost !== "localhost" &&
+      configuredHost !== "::1" &&
+      !configuredHost.startsWith("127.") &&
+      !configuredHost.endsWith(".localhost")
+    ) {
+      return getDefaultMenuAppUrl(configuredHost);
+    }
+    return "https://app.thedesirelounge.com";
+  }
+  if (/^dl-/i.test(host)) return `https://app-${tenantDomain}`;
+  return `https://app.${tenantDomain}`;
+}
+
 export function getWebsiteDomain() {
   const hostname = typeof window !== "undefined" ? window.location.hostname : "";
   const isLocalHost =

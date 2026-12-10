@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
+import LoungePageHeader from "../components/LoungePageHeader";
 import { fetchCardModule, selectCardModule } from "../store/slices/cardModuleSlice";
 import { fetchPackageModuleItems, selectPackageModule } from "../store/slices/packageSlice";
 import { getImageUrl } from "../utils/imageUrl";
@@ -190,19 +191,8 @@ export default function DynamicModulePage({
         <div className="lounge-bg__overlay" />
       </div>
       <div className="lounge-shell bg-games-shell">
-        <header className="lounge-header">
-          <Link to={homeHref} className="logo lounge-header__logo" aria-label="Back to lounge">
-            {logoUrl && (
-              <img src={logoUrl} alt="" className="logo__mark" width="48" height="48" />
-            )}
-            <span className="logo__copy">
-              <span className="logo__text">{siteName || "DESIRE"}</span>
-            </span>
-          </Link>
-          <Link to={homeHref} className="bg-games-back">
-            <span>Lounge</span>
-          </Link>
-        </header>
+        <LoungePageHeader siteName={siteName} logoUrl={logoUrl} homeHref={homeHref} />
+
         <main id="main" className="lounge-main bg-games-main">
           <section className="offer-sheet__panel module-detail-page__panel">
             <header className="offer-sheet__banner">

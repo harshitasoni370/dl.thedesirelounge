@@ -4,6 +4,10 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import CallWaiterFab from "./components/CallWaiterFab";
 import {
+  CustomerPortalProvider,
+  useCustomerPortal,
+} from "./components/CustomerPortal";
+import {
   fetchQrContext,
   selectQrContext,
   selectQrContextStatus,
@@ -13,17 +17,16 @@ import {
   selectDeviceId,
   checkDevice,
   selectCheckDevice,
-  selectReturningCustomerStatus,
   selectReturningCustomer,
 } from "./store/slices/qrContextSlice";
 import { selectMembership } from "./store/slices/membershipSlice";
 import { selectHeaderModules } from "./store/slices/modulesSlice";
 import { selectCardModule } from "./store/slices/cardModuleSlice";
 import { selectPackageModule } from "./store/slices/packageSlice";
-import { submitReservation } from "./store/slices/reservationSlice";
 import ExclusiveOffersPage from "./pages/ExclusiveOffersPage";
 import FreeWifiPage from "./pages/FreeWifiPage";
 import CallWaiterPage from "./pages/CallWaiterPage";
+import PrivateExperiencePage from "./pages/PrivateExperiencePage";
 import { URLS } from "./config/urls";
 import { getImageUrl } from "./utils/imageUrl";
 import { fetchWebsiteByDomainApi, fetchWifiSettingsApi } from "./utils/qrApi";
@@ -36,12 +39,16 @@ import {
   WEBSITE_BACKGROUND_STYLE_ID,
 } from "./utils/websiteMedia";
 import {
-  hasActiveWifiSession as isWifiSessionActive,
+  hasExitedWifiSession,
   normalizeWifiSettings,
 } from "./utils/wifiSettings";
 import { lockBodyScrollOnMobile } from "./utils/bodyScrollLock";
 import { getLoungeNavigation } from "./config/navigation";
-import { getModuleContentType } from "./utils/moduleRouting";
+import {
+  buildPrivateExperienceCheckoutHref,
+  getModuleContentType,
+  getPrivateExperienceOption,
+} from "./utils/moduleRouting";
 import DynamicModulePage from "./pages/DynamicModulePage";
 import {
   buildMenuUrl,
@@ -54,26 +61,18 @@ import {
   getRequestContext,
   hasMatchingParams,
   isQrEntry,
+  appendReturningParams,
   initReservation,
   isReservationTrigger,
   normalizePath,
   openReservation,
-  redirectToReservationPage,
   resolveParam,
 } from "./utils/appHelpers";
 import { useHeaderModulesEffects } from "./hooks/useHeaderModulesEffects";
 import { usePageModuleEffects } from "./hooks/usePageModuleEffects";
+import { createWaiterRequest } from "./utils/waiterApi";
 
-const WIFI_RESERVATION_DETAILS = {
-  id: "free-wifi",
-  name: "Free Wi-Fi",
-  type: "free-wifi",
-  categoryName: "Free Wi-Fi",
-  category: "FREE_WIFI",
-  bookingType: "Free Wi-Fi",
-};
-
-function AppContent() {
+function AppContent({ onVenueChange }) {
   const location = useLocation();
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -83,23 +82,21 @@ function AppContent() {
   const qrContextBlocked = [TABLE_OCCUPIED_ERROR, QR_SESSION_DEVICE_MISMATCH_ERROR].includes(qrContextError);
   const deviceId = useSelector(selectDeviceId);
   const deviceCheck = useSelector(selectCheckDevice);
-  const returningCustomerStatus = useSelector(selectReturningCustomerStatus);
   const returningCustomer = useSelector(selectReturningCustomer);
   const membershipState = useSelector(selectMembership);
   const headerModulesState = useSelector(selectHeaderModules);
   const cardModuleState = useSelector(selectCardModule);
   const packageModuleState = useSelector(selectPackageModule);
+  const customerPortal = useCustomerPortal();
+  const signedInCustomer = customerPortal.customer;
+  const isCustomerAuthLoading = customerPortal.isLoading;
   const rootRef = useRef(null);
   const renderedHeaderModulesRef = useRef(null);
   const headerModulesRefreshPositionRef = useRef(null);
   const themeVariablesRef = useRef([]);
-  const wifiCheckKey = useRef(null);
-  const wifiWaitingForExistingCheck = useRef(false);
-  const wifiReservationRedirected = useRef(false);
   const reservationCheckoutRedirected = useRef("");
-  const [wifiAccessStatus, setWifiAccessStatus] = useState("idle");
-  const [wifiAccessError, setWifiAccessError] = useState("");
-  const [wifiCheckAttempt, setWifiCheckAttempt] = useState(0);
+  const loginRedirected = useRef(false);
+  const wifiLoginRedirected = useRef(false);
   const [wifiSettings, setWifiSettings] = useState(null);
   const [wifiSettingsStatus, setWifiSettingsStatus] = useState("idle");
   const [wifiSettingsError, setWifiSettingsError] = useState("");
@@ -124,7 +121,6 @@ function AppContent() {
   const dynamicModuleSubtitle = moduleQuery.get("moduleSubtitle") || "";
   const isReserveTableModulePage =
     isDynamicModulePage &&
-    !isQrEntry(location.search) &&
     (
       dynamicModuleName.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ") === "reserve a table" ||
       path.endsWith("/reserve-a-table")
@@ -156,8 +152,10 @@ function AppContent() {
     : "";
   const displayPhone = [websiteInfo?.countryCode, websiteInfo?.phone].filter(Boolean).join(" ");
   const heroNameParts = siteName?.replace(/\s+/g, " ").trim().toUpperCase().split(" ") || [];
-  const logoMainName = escapeHtml(heroNameParts[0] || "");
-  const logoTagName = escapeHtml(heroNameParts.slice(1).join(" "));
+  const logoBrandParts =
+    siteName?.replace(/^the\s+/i, "").replace(/\s+/g, " ").trim().toUpperCase().split(" ") || [];
+  const logoMainName = escapeHtml(logoBrandParts[0] ? `The ${logoBrandParts[0]}` : "");
+  const logoTagName = escapeHtml(logoBrandParts.slice(1).join(" "));
   const heroHeading = heroNameParts.length
     ? `<h1 id="hero-heading" class="lounge-hero__title hero-anim">${escapeHtml(heroNameParts[0])}${heroNameParts.length > 1 ? `<br /><span class="lounge-hero__subbrand">${escapeHtml(heroNameParts.slice(1).join(" "))}</span>` : ""}</h1>`
     : '<h1 id="hero-heading" class="lounge-hero__title hero-anim"></h1>';
@@ -176,24 +174,76 @@ function AppContent() {
     if (deviceId) params.set("deviceId", deviceId);
     return `?${params.toString()}`;
   })();
+  const loginCheckoutUrl = useMemo(() => {
+    const checkoutParams = new URLSearchParams(searchWithDevice);
+    checkoutParams.set("step", "about-you");
+    checkoutParams.set("auth", "login");
+    checkoutParams.delete("returnTo");
+    if (path === "/free-wifi") {
+      const returnParams = new URLSearchParams(searchWithDevice);
+      returnParams.delete("returnTo");
+      const returnQuery = returnParams.toString();
+      const returnBase =
+        websiteDomain === window.location.hostname
+          ? window.location.origin
+          : /^https?:\/\//i.test(websiteDomain)
+            ? websiteDomain
+            : `https://${websiteDomain}`;
+      const returnUrl = new URL("/free-wifi", returnBase);
+      returnUrl.search = returnQuery;
+      checkoutParams.set(
+        "returnTo",
+        returnUrl.href,
+      );
+    }
+    return buildMenuUrl(
+      checkoutParams.toString(),
+      qrContext,
+      "/checkout",
+      deviceId,
+      menuAppUrl,
+    );
+  }, [deviceId, menuAppUrl, path, qrContext, searchWithDevice, websiteDomain]);
+  useEffect(() => {
+    if (path !== "/login") {
+      loginRedirected.current = false;
+      return;
+    }
+    if (loginRedirected.current) return;
+    loginRedirected.current = true;
+    window.location.assign(loginCheckoutUrl);
+  }, [loginCheckoutUrl, path]);
   const wifiCompanyId =
     resolveParam(searchWithDevice, "companyId") ||
     qrContext?.data?.companyId ||
     websiteInfo?.companyId;
-  const wifiDeviceRequestKey = JSON.stringify([deviceId, wifiCompanyId]);
-  const hasActiveWifiSession =
-    (qrContext?.deviceId === deviceId && isWifiSessionActive(qrContext?.data)) ||
-    (deviceCheck.status === "succeeded" &&
-      deviceCheck.checkedKey === wifiDeviceRequestKey &&
-      isWifiSessionActive(deviceCheck.data));
-  const canAccessWifi = returningCustomerStatus === true || hasActiveWifiSession;
+  const canAccessWifi = Boolean(signedInCustomer);
+  const portalRequestContext = getRequestContext(searchWithDevice, qrContext);
+  const hasQrTenantContext =
+    isQrEntry(location.search) ||
+    Boolean(portalRequestContext.tableId || portalRequestContext.tableSessionId);
+  const portalCompanyId = hasQrTenantContext
+    ? portalRequestContext.companyId || websiteInfo?.companyId || resolveParam(searchWithDevice, "companyId") || ""
+    : websiteInfo?.companyId || portalRequestContext.companyId || resolveParam(searchWithDevice, "companyId") || "";
+  const portalBranchId =
+    portalRequestContext.branchId ||
+    websiteInfo?.branchId ||
+    resolveParam(searchWithDevice, "branchId") ||
+    "";
+  const portalTableId = portalRequestContext.tableId || "";
+  const portalTableName = portalRequestContext.tableNumber || "";
+  const diningSessionEnded =
+    hasExitedWifiSession(qrContext?.data) || hasExitedWifiSession(deviceCheck?.data);
+  const sessionTableLocked = Boolean(
+    (portalTableId || portalTableName) && isQrEntry(location.search) && !diningSessionEnded,
+  );
   const hasTenantContext = Boolean(
     resolveParam(searchWithDevice, "companyId") && resolveParam(searchWithDevice, "branchId"),
   );
   const html = (pages[path] ?? pages["/"]).replace(
     'src="assets/images/careem.avif"',
     'src="/assets/images/careem.avif"',
-  ).replaceAll("assets/images/logo.webp?v=20260821", escapeHtml(logoUrl))
+  ).replaceAll("assets/images/logo.webp?v=20260821", escapeHtml(logoUrl || "/assets/images/logo.webp"))
     .replace(
       '<h1 id="hero-heading" class="lounge-hero__title hero-anim">DESIRE<br /><span class="lounge-hero__subbrand">SHEESHA LOUNGE</span></h1>',
       heroHeading,
@@ -212,7 +262,58 @@ function AppContent() {
     .replaceAll('href="https://thedesirelounge.com/events.html"', `href="${eventsUrl}"`)
     .replaceAll('href="https://thedesirelounge.com/live-sports.html"', `href="${liveSportsUrl}"`)
     .replaceAll("https://app.thedesirelounge.com", menuAppUrl)
-    .replaceAll("https://thedesirelounge.com", websiteHomeUrl);
+    .replaceAll("https://thedesirelounge.com", websiteHomeUrl)
+    .replace(
+      /<header class="lounge-header([^"]*)">[\s\S]*?<\/header>/,
+      (_markup, classNames) =>
+        `<header class="lounge-header${classNames}"><div class="lounge-header__mount"></div></header>`,
+    );
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    const handleLogoError = (event) => {
+      const image = event.target;
+      if (!(image instanceof HTMLImageElement) || !image.classList.contains("logo__mark")) return;
+      if (image.dataset.fallbackApplied === "true") {
+        image.hidden = true;
+        return;
+      }
+      image.dataset.fallbackApplied = "true";
+      image.src = "/assets/images/logo.webp";
+    };
+    root.addEventListener("error", handleLogoError, true);
+    return () => root.removeEventListener("error", handleLogoError, true);
+  }, [html, path]);
+
+  useEffect(() => {
+    onVenueChange({
+      companyId: portalCompanyId,
+      branchId: portalBranchId,
+      defaultCountryCode: websiteInfo?.countryCode || "+971",
+      siteName: websiteInfo?.siteName || "",
+      logoUrl,
+      branchName: websiteInfo?.branchName || "",
+      sessionTableId: portalTableId,
+      sessionTableName: portalTableName,
+      sessionTableLocked,
+      diningSessionEnded,
+      loginCheckoutUrl,
+    });
+  }, [
+    diningSessionEnded,
+    loginCheckoutUrl,
+    onVenueChange,
+    logoUrl,
+    portalBranchId,
+    portalCompanyId,
+    portalTableId,
+    portalTableName,
+    sessionTableLocked,
+    websiteInfo?.branchName,
+    websiteInfo?.countryCode,
+    websiteInfo?.siteName,
+  ]);
 
   useEffect(() => {
     if (path !== "/") return undefined;
@@ -271,126 +372,44 @@ function AppContent() {
   }, [location.search]);
 
   useEffect(() => {
-    if (path !== "/free-wifi") {
-      wifiCheckKey.current = null;
-      wifiWaitingForExistingCheck.current = false;
-      wifiReservationRedirected.current = false;
-      setWifiAccessStatus("idle");
-      setWifiAccessError("");
-      if (wifiCompanyId && deviceId && deviceCheck.status === "idle") {
-        dispatch(checkDevice({ deviceId, companyId: wifiCompanyId }));
+    const reloadRestoredWifiPage = (event) => {
+      if (event.persisted && normalizePath(window.location.pathname) === "/free-wifi") {
+        window.location.reload();
       }
-      return;
-    }
-
-    if (!wifiCompanyId || !deviceId) {
-      wifiCheckKey.current = null;
-      wifiWaitingForExistingCheck.current = false;
-      setWifiAccessStatus("failed");
-      setWifiAccessError("We couldn’t identify this restaurant visit. Please scan the venue QR code and try again.");
-      return;
-    }
-
-    const requestKey = JSON.stringify([deviceId, wifiCompanyId]);
-    if (wifiCheckKey.current === requestKey) return;
-
-    wifiCheckKey.current = requestKey;
-    wifiWaitingForExistingCheck.current = false;
-    setWifiAccessStatus("loading");
-    setWifiAccessError("");
-
-    if (
-      deviceCheck.status === "succeeded" &&
-      deviceCheck.checkedKey === requestKey
-    ) {
-      setWifiAccessStatus("succeeded");
-      return;
-    }
-
-    if (deviceCheck.status === "loading" && deviceCheck.requestKey === requestKey) {
-      wifiWaitingForExistingCheck.current = true;
-      return;
-    }
-
-    dispatch(checkDevice({ deviceId, companyId: wifiCompanyId }))
-      .unwrap()
-      .then(() => {
-        if (wifiCheckKey.current === requestKey) setWifiAccessStatus("succeeded");
-      })
-      .catch((error) => {
-        if (wifiCheckKey.current !== requestKey) return;
-        setWifiAccessError(error.message || "We couldn’t verify your guest access. Please try again.");
-        setWifiAccessStatus("failed");
-      });
-  }, [
-    deviceCheck.requestKey,
-    deviceCheck.status,
-    deviceCheck.checkedKey,
-    deviceId,
-    dispatch,
-    path,
-    wifiCheckAttempt,
-    wifiCompanyId,
-  ]);
+    };
+    window.addEventListener("pageshow", reloadRestoredWifiPage);
+    return () => window.removeEventListener("pageshow", reloadRestoredWifiPage);
+  }, []);
 
   useEffect(() => {
     if (
-      path !== "/free-wifi" ||
-      !wifiWaitingForExistingCheck.current ||
+      path === "/free-wifi" ||
       !wifiCompanyId ||
-      !deviceId
+      !deviceId ||
+      deviceCheck.status !== "idle"
     ) {
       return;
     }
-
-    if (deviceCheck.status === "succeeded") {
-      wifiWaitingForExistingCheck.current = false;
-      setWifiAccessStatus("succeeded");
-      return;
-    }
-
-    if (deviceCheck.status === "failed") {
-      wifiWaitingForExistingCheck.current = false;
-      setWifiAccessError(deviceCheck.error || "We couldn’t verify your guest access. Please try again.");
-      setWifiAccessStatus("failed");
-    }
-  }, [deviceCheck.error, deviceCheck.status, deviceId, path, wifiCompanyId]);
+    dispatch(checkDevice({ deviceId, companyId: wifiCompanyId }));
+  }, [deviceCheck.status, deviceId, dispatch, path, wifiCompanyId]);
 
   useEffect(() => {
     if (
       path !== "/free-wifi" ||
-      wifiAccessStatus !== "succeeded" ||
-      returningCustomerStatus !== false ||
-      hasActiveWifiSession ||
-      wifiReservationRedirected.current
+      isCustomerAuthLoading ||
+      signedInCustomer
     ) {
+      wifiLoginRedirected.current = false;
       return;
     }
-
-    wifiReservationRedirected.current = true;
-    redirectToReservationPage(
-      searchWithDevice,
-      path,
-      qrContext,
-      deviceId,
-      headerModulesState.items,
-      returningCustomer,
-      menuAppUrl,
-      "Free Wi-Fi access requested.",
-      "Free Wi-Fi",
-      WIFI_RESERVATION_DETAILS,
-    );
+    if (wifiLoginRedirected.current) return;
+    wifiLoginRedirected.current = true;
+    window.location.assign(loginCheckoutUrl);
   }, [
-    deviceId,
-    headerModulesState.items,
-    menuAppUrl,
+    isCustomerAuthLoading,
+    loginCheckoutUrl,
     path,
-    qrContext,
-    returningCustomer,
-    returningCustomerStatus,
-    hasActiveWifiSession,
-    searchWithDevice,
-    wifiAccessStatus,
+    signedInCustomer,
   ]);
 
   useEffect(() => {
@@ -421,13 +440,6 @@ function AppContent() {
 
     return () => controller.abort();
   }, [canAccessWifi, path, websiteDomain, wifiSettingsRetry]);
-
-  const retryWifiAccessCheck = () => {
-    wifiCheckKey.current = null;
-    wifiWaitingForExistingCheck.current = false;
-    setWifiAccessStatus("idle");
-    setWifiCheckAttempt((attempt) => attempt + 1);
-  };
 
   const retryWifiSettings = () => {
     setWifiSettingsRetry((attempt) => attempt + 1);
@@ -751,6 +763,7 @@ function AppContent() {
           if (!merged.has(key)) merged.set(key, value);
         });
         if (targetPath === "/checkout") {
+          merged.delete("auth");
           targetUrl.search = merged.toString();
           window.location.replace(targetUrl.toString());
           return;
@@ -934,6 +947,7 @@ function AppContent() {
     rootRef,
     renderedHeaderModulesRef,
     headerModulesRefreshPositionRef,
+    menuAppUrl,
     liveSportsUrl,
     websiteHomeUrl,
   });
@@ -1005,7 +1019,15 @@ function AppContent() {
     return <Navigate to={`/${searchWithDevice}`} replace />;
   }
 
-  if (qrContextBlocked) {
+  if (path === "/login") {
+    return (
+      <div className="lounge-page lounge-page--redirect" role="status" aria-live="polite">
+        <p className="bg-loading">Opening checkout...</p>
+      </div>
+    );
+  }
+
+  if (qrContextBlocked && path !== "/login") {
     return (
       <div className="lounge-page lounge-page--redirect" role="alert">
         <p>{qrContextError}</p>
@@ -1013,7 +1035,26 @@ function AppContent() {
     );
   }
 
+  if (path === "/loyalty-program") {
+    return <Navigate to={`/${searchWithDevice}`} replace />;
+  }
+
   if (path === "/free-wifi") {
+    if (isCustomerAuthLoading || !signedInCustomer) {
+      return (
+        <div className="lounge-page lounge-page--redirect" role="status" aria-live="polite">
+          <p className="bg-loading">
+            {isCustomerAuthLoading ? "Checking your account..." : "Opening checkout sign in..."}
+          </p>
+          {!isCustomerAuthLoading && (
+            <a className="offer-sheet__cta" href={loginCheckoutUrl}>
+              Continue to sign in
+            </a>
+          )}
+        </div>
+      );
+    }
+
     return (
       <FreeWifiPage
         siteName={siteName}
@@ -1021,10 +1062,6 @@ function AppContent() {
         wifiSettings={wifiSettings}
         wifiSettingsStatus={wifiSettingsStatus}
         wifiSettingsError={wifiSettingsError}
-        accessStatus={wifiAccessStatus}
-        accessError={wifiAccessError}
-        isReturningCustomer={canAccessWifi ? true : returningCustomerStatus}
-        onRetry={retryWifiAccessCheck}
         onRetryWifiSettings={retryWifiSettings}
         homeHref={`/${searchWithDevice}`}
       />
@@ -1053,11 +1090,6 @@ function AppContent() {
 
   if (path === "/call-waiter") {
     const requestContext = getRequestContext(searchWithDevice, qrContext);
-    const canSubmitCallWaiterDirectly = Boolean(
-      returningCustomerStatus === true &&
-      returningCustomer?.guestName &&
-      returningCustomer?.mobile,
-    );
     const isCheckingCallWaiterCustomer = Boolean(
       deviceId &&
       (requestContext.companyId || websiteInfo?.companyId) &&
@@ -1069,55 +1101,102 @@ function AppContent() {
         logoUrl={logoUrl}
         companyId={requestContext.companyId || websiteInfo?.companyId || ""}
         branchId={requestContext.branchId || websiteInfo?.branchId || ""}
-        isReturningCustomer={canSubmitCallWaiterDirectly}
         isCheckingCustomer={isCheckingCallWaiterCustomer}
         homeHref={`/${searchWithDevice}`}
-        onContinue={async ({ specialRequest, reservationTitle, reservationDetails }) => {
-          if (canSubmitCallWaiterDirectly) {
-            const result = await dispatch(
-              submitReservation({
-                payload: {
-                  companyId: requestContext.companyId || websiteInfo?.companyId || "",
-                  branchId: requestContext.branchId || websiteInfo?.branchId || "",
-                  moduleId: requestContext.moduleId || "",
-                  guestName: returningCustomer.guestName,
-                  countryCode: returningCustomer.countryCode || websiteInfo?.countryCode || "",
-                  mobile: returningCustomer.mobile,
-                  email: returningCustomer.email || "",
-                  dateOfBirth: returningCustomer.dateOfBirth || null,
-                  guestCount: 1,
-                  reservationDateTime: new Date().toISOString(),
-                  reservationTitle: reservationDetails.category || reservationTitle,
-                  tableId: requestContext.tableId || "",
-                  specialRequest,
-                  extraDetails: reservationDetails,
-                },
-                tableSessionId: requestContext.tableSessionId,
-                deviceId,
-              }),
-            ).unwrap();
-
-            if (result?.success === false || result?.Success === false) {
-              throw new Error(
-                result.message || result.Message || "Unable to submit the waiter request.",
-              );
-            }
-            return;
+        tableId={customerPortal.selectedTableId || requestContext.tableId}
+        tableName={customerPortal.selectedTable?.name || requestContext.tableNumber || ""}
+        tableLocked={Boolean(
+          (requestContext.tableId || requestContext.tableNumber) && isQrEntry(location.search),
+        )}
+        tables={customerPortal.tables}
+        tableStatus={customerPortal.tableStatus}
+        tableError={customerPortal.tableError}
+        onTableChange={customerPortal.changeTable}
+        onContinue={async ({ specialRequest, reservationDetails }) => {
+          const companyId = requestContext.companyId || websiteInfo?.companyId || "";
+          const branchId = requestContext.branchId || websiteInfo?.branchId || "";
+          const tableId = customerPortal.selectedTableId || requestContext.tableId;
+          if (!companyId || !branchId) {
+            throw new Error("Restaurant details are missing. Please reopen this page from your table QR code.");
           }
+          if (!tableId) throw new Error("Select your table before sending a service request.");
 
-          redirectToReservationPage(
-            searchWithDevice,
-            path,
-            qrContext,
-            deviceId,
-            headerModulesState.items,
-            returningCustomer,
-            menuAppUrl,
-            specialRequest,
-            reservationTitle,
-            reservationDetails,
-          );
+          const profile = customerPortal.customer || returningCustomer || {};
+          const requestTypes = reservationDetails.requestTypes || [];
+          if (!requestTypes.length) throw new Error("Select at least one service before submitting.");
+
+          await createWaiterRequest({
+            companyId,
+            branchId,
+            tableId,
+            requestTypeIds: requestTypes.map(({ id }) => id),
+            note: specialRequest,
+            customerId: profile.customerId || "",
+            customerName: profile.name || profile.guestName || "",
+            countryCode: profile.countryCode || websiteInfo?.countryCode || "",
+            mobile: profile.mobile || "",
+            email: profile.email || "",
+          }, { customerToken: customerPortal.token });
         }}
+      />
+    );
+  }
+
+  const privateExperienceOption = path.startsWith("/private-experience/")
+    ? getPrivateExperienceOption(path)
+    : null;
+  if (privateExperienceOption) {
+    const experienceModules = headerModulesState.items.flatMap(
+      (header) => header.modules || [],
+    ).filter((module) => module.status?.toUpperCase() === "ACTIVE");
+    const configuredModule =
+      experienceModules.find(
+        (module) => module.uidModuleId === dynamicModuleId && dynamicModuleId,
+      ) ||
+      experienceModules.find(
+        (module) =>
+          getPrivateExperienceOption(module.moduleName)?.eventType ===
+          privateExperienceOption.eventType,
+      );
+    const profile = customerPortal.customer || returningCustomer || {};
+    const profileName = String(profile.name || profile.guestName || "").trim();
+    const [firstName = "", ...lastNameParts] = profileName.split(/\s+/);
+    const checkoutHref = buildPrivateExperienceCheckoutHref(
+      {
+        moduleName: privateExperienceOption.eventType,
+        moduleType: configuredModule?.moduleType,
+        uidModuleId: configuredModule?.uidModuleId || dynamicModuleId,
+      },
+      searchWithDevice,
+      menuAppUrl,
+      {
+        eventType: privateExperienceOption.eventType,
+      },
+    );
+    const [checkoutPath, checkoutQuery = ""] = checkoutHref.split("?", 2);
+    const checkoutParams = new URLSearchParams(checkoutQuery);
+    appendReturningParams(checkoutParams, {
+      firstName: profile.firstName || firstName,
+      lastName: profile.lastName || lastNameParts.join(" "),
+      guestName: profile.guestName || profileName,
+      countryCode: profile.countryCode || "",
+      mobile: profile.mobile || "",
+      dateOfBirth: profile.dateOfBirth || "",
+      email: profile.email || "",
+    });
+    const checkoutUrl = `${checkoutPath}?${checkoutParams.toString()}`;
+
+    return (
+      <PrivateExperiencePage
+        eventType={privateExperienceOption.eventType}
+        description={configuredModule?.subtitle}
+        bannerImage={configuredModule?.bannerImage || configuredModule?.icon}
+        galleryImages={configuredModule?.galleryImages}
+        highlights={configuredModule?.highlights}
+        siteName={siteName}
+        logoUrl={logoUrl}
+        homeHref={`/${searchWithDevice}`}
+        enquiryHref={checkoutUrl}
       />
     );
   }
@@ -1228,6 +1307,7 @@ function AppContent() {
         data-branch-id={websiteInfo?.branchId || ""}
         data-branch-name={websiteInfo?.branchName || ""}
         data-timezone={websiteInfo?.timezone || ""}
+        data-page-renderer="template"
         dangerouslySetInnerHTML={{ __html: pageHtml }}
       />
     </>
@@ -1235,10 +1315,11 @@ function AppContent() {
 }
 
 export default function App() {
+  const [venue, setVenue] = useState({});
   return (
-    <>
-      <AppContent />
+    <CustomerPortalProvider {...venue}>
+      <AppContent onVenueChange={setVenue} />
       <CallWaiterFab />
-    </>
+    </CustomerPortalProvider>
   );
 }

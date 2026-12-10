@@ -6,6 +6,7 @@ const QR_ENTRY_PARAMS = new Set([
   "restaurant",
   "tablecode",
   "tableid",
+  "tablename",
   "tablenumber",
   "tableno",
   "sessionid",

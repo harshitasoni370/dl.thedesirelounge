@@ -56,6 +56,8 @@ test("recognizes an explicit checkout signal and fails closed for active or unkn
   assert.equal(hasExitedWifiSession({ sessionStatus: "CHECKED_OUT" }), true);
   assert.equal(hasExitedWifiSession({ IsExited: true }), true);
   assert.equal(hasExitedWifiSession({ isCheckedOut: "true" }), true);
+  assert.equal(hasExitedWifiSession({ sessionStatus: "bill-settled" }), true);
+  assert.equal(hasExitedWifiSession({ IsClosed: true }), true);
   assert.equal(hasExitedWifiSession({ sessionStatus: "occupied" }), false);
   assert.equal(hasExitedWifiSession(null), false);
   assert.equal(hasExitedWifiSession({}), false);

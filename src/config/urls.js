@@ -1,10 +1,11 @@
+import { getDefaultMenuAppUrl } from "../utils/domainUrls.js";
+
 const currentHost = typeof window !== "undefined" ? window.location.hostname : "";
 const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
-const tenantDomain = currentHost.replace(/^(dl|www)\./i, "");
-const isLocalHost = !tenantDomain || tenantDomain === "localhost" || /^127\./.test(tenantDomain);
-const defaultMenuAppUrl = isLocalHost
-  ? "https://app.thedesirelounge.com"
-  : `https://app.${tenantDomain}`;
+const defaultMenuAppUrl = getDefaultMenuAppUrl(
+  currentHost,
+  import.meta.env.VITE_WEBSITE_DOMAIN,
+);
 const externalBaseUrl = (
   import.meta.env.VITE_WEBSITE_URL || currentOrigin || "https://thedesirelounge.com"
 ).replace(/\/+$/, "");
@@ -29,6 +30,10 @@ export const API = {
     websiteByDomain: `${UPSTREAM_BASE}/WebsiteUrl/by-domain`,
     qrContext: `${UPSTREAM_BASE}/QR/qrcontext`,
     qrCheckDevice: `${UPSTREAM_BASE}/QR/checkDevice`,
+    customerSendOtp: `${UPSTREAM_BASE}/customer/sendotp`,
+    customerVerifyOtp: `${UPSTREAM_BASE}/customer/verifyotp`,
+    customerMe: `${UPSTREAM_BASE}/customer/me`,
+    customerLogout: `${UPSTREAM_BASE}/customer/logout`,
     wifiSettings: "/wifi-api/get-wifi-res",
     playstationGames: `${UPSTREAM_BASE}/Playstation/Playstationgamelist`,
     boardGames: `${UPSTREAM_BASE}/BoardGame/Boardgamelist`,

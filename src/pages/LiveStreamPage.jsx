@@ -1,3 +1,5 @@
+import LoungePageHeader from "../components/LoungePageHeader";
+
 function getSafeUrl(value) {
   if (typeof value !== "string" || !value.trim()) return "";
 
@@ -131,19 +133,7 @@ export default function LiveStreamPage({
       </div>
 
       <div className="lounge-shell bg-games-shell live-stream-shell">
-        <header className="lounge-header">
-          <a className="logo lounge-header__logo" href={homeHref} aria-label={`${venueName} home`}>
-            {logoUrl && <img className="logo__mark" src={logoUrl} alt="" width="48" height="48" />}
-            <span className="logo__copy">
-              <span className="logo__text">{venueName}</span>
-              <span className="logo__tag">DIGITAL LOUNGE</span>
-            </span>
-          </a>
-          <a className="bg-games-back" href={homeHref} aria-label="Back to Digital Lounge">
-            <span aria-hidden="true">‹</span>
-            <span>Lounge</span>
-          </a>
-        </header>
+        <LoungePageHeader siteName={venueName} logoUrl={logoUrl} homeHref={homeHref} />
 
         <main className="lounge-main bg-games-main live-stream-main">
           <section className="live-stream-heading" aria-labelledby="live-stream-title">

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
+import LoungePageHeader from "../components/LoungePageHeader";
 import {
   selectQrContext,
   selectDeviceId,
@@ -360,25 +361,28 @@ export default function ExclusiveOffersPage({
       <a className="skip-link" href="#main">Skip to content</a>
       <div className="lounge-bg" aria-hidden="true"><div className="lounge-bg__image" style={{ backgroundImage: "url('/assets/images/index-hero-bg.webp')" }} /><div className="lounge-bg__overlay" /></div>
       <div className="lounge-shell bg-games-shell" id="app">
-        <header className="lounge-header">
-          <a href="/" className="logo lounge-header__logo" aria-label={`${siteName || "Home"} home`}>
-            {logoUrl && <img src={logoUrl} alt="" className="logo__mark" width="48" height="48" />}
-            <span className="logo__copy"><span className="logo__text">{siteName}</span></span>
-          </a>
-          <div className="lounge-header__actions">
-            <a href="/#services" className="bg-games-back" aria-label="Back to Digital Lounge"><span>Lounge</span></a>
-            <button
-              type="button"
-              className="lounge-header__menu"
-              aria-expanded={menuOpen}
-              aria-controls="lounge-drawer"
-              aria-label={menuOpen ? "Close menu" : "Open menu"}
-              onClick={() => setDrawerOpen(!menuOpen)}
-            >
-              <span></span><span></span><span></span>
-            </button>
-          </div>
-        </header>
+        <LoungePageHeader
+          siteName={siteName}
+          logoUrl={logoUrl}
+          homeHref="/"
+          actions={(
+            <div className="lounge-header__actions">
+              <a href="/#services" className="bg-games-back" aria-label="Back to Digital Lounge">
+                <span>Lounge</span>
+              </a>
+              <button
+                type="button"
+                className="lounge-header__menu"
+                aria-expanded={menuOpen}
+                aria-controls="lounge-drawer"
+                aria-label={menuOpen ? "Close menu" : "Open menu"}
+                onClick={() => setDrawerOpen(!menuOpen)}
+              >
+                <span></span><span></span><span></span>
+              </button>
+            </div>
+          )}
+        />
         <nav className="lounge-drawer" id="lounge-drawer" aria-label="Primary" hidden={!menuOpen}>
           <div className="lounge-drawer__panel">
             <p className="lounge-drawer__title">Explore</p>

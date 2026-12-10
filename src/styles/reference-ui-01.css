@@ -96,12 +96,16 @@
 
 .call-waiter-option {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.75rem;
+  width: 100%;
   padding: 0.85rem 0.9rem;
   border-radius: var(--lounge-radius-sm);
   border: 1px solid rgba(201, 162, 75, 0.28);
   background: rgba(0, 0, 0, 0.35);
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
   transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
 }
@@ -111,51 +115,24 @@
   background: rgba(201, 162, 75, 0.08);
 }
 
-.call-waiter-option:has(input:focus-visible) {
+.call-waiter-option:focus-visible {
+  outline: none;
   border-color: var(--lounge-gold);
   box-shadow: 0 0 0 3px var(--lounge-gold-soft);
 }
 
-.call-waiter-option:has(input:checked) {
+.call-waiter-option.is-selected,
+.call-waiter-option[aria-pressed="true"] {
   border-color: var(--lounge-gold);
   background: var(--lounge-gold-soft);
 }
 
-.call-waiter-option input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}
-
-.call-waiter-option__box {
-  position: relative;
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  margin-top: 0.1rem;
-  border-radius: 6px;
-  border: 1.5px solid rgba(201, 162, 75, 0.55);
-  background: rgba(0, 0, 0, 0.35);
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.call-waiter-option input:checked + .call-waiter-option__box {
-  background: var(--lounge-gold);
-  border-color: var(--lounge-gold);
-}
-
-.call-waiter-option input:checked + .call-waiter-option__box::after {
-  content: "";
-  position: absolute;
-  left: 6px;
-  top: 2px;
-  width: 6px;
-  height: 11px;
-  border: solid #111;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
+.call-waiter-option__icon {
+  display: grid;
+  flex: 0 0 1.5rem;
+  min-height: 1.5rem;
+  place-items: center;
+  font-size: 1.1rem;
 }
 
 .call-waiter-option__text {

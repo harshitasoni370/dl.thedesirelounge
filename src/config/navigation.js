@@ -1,5 +1,9 @@
 import { URLS } from "./urls";
-import { buildModulePageHref } from "../utils/moduleRouting";
+import {
+  buildModulePageHref,
+  getStaticModulePath,
+  isLoyaltyRewardsModuleName,
+} from "../utils/moduleRouting";
 
 export function getLoungeNavigation({
   menuAppUrl = URLS.app.menuApp,
@@ -27,6 +31,9 @@ export function getLoungeNavigation({
     "birthday celebrations",
     "corporate bookings",
     "desire privilege",
+    "loyalty & rewards",
+    "loyalty rewards",
+    "loyalty program",
     "make it your moment",
     "today's highlights",
     "reserve a table",
@@ -37,13 +44,16 @@ export function getLoungeNavigation({
       (module) =>
         module.status?.toUpperCase() === "ACTIVE" &&
         module.moduleName?.trim() &&
+        !isLoyaltyRewardsModuleName(module.moduleName) &&
         !staticLabels.has(module.moduleName.trim().toLowerCase()),
     )
     .map((module) => ({
       label: module.moduleName.trim(),
       direct: Boolean(module.url),
-      href: module.url ||
-        (module.moduleName.trim().toLowerCase() === "catering"
+      href: getStaticModulePath(module.moduleName) === "/birthday-celebrations"
+        ? buildModulePageHref(module, search)
+        : module.url ||
+          (module.moduleName.trim().toLowerCase() === "catering"
           ? `${websiteHomeUrl.replace(/\/+$/, "")}/catering`
           : buildModulePageHref(module, search)),
     }));

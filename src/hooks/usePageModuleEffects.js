@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { MODULE_IDS } from "../config/urls";
 import { fetchMembership } from "../store/slices/membershipSlice";
+import { fetchPackageModuleItems } from "../store/slices/packageSlice";
 import { getImageUrl } from "../utils/imageUrl";
 import {
   getMembershipContext,
@@ -24,6 +25,7 @@ export function usePageModuleEffects({
   membershipState,
   dispatch,
 }) {
+  const birthdayPackageRequestKey = useRef("");
   const gamesType = path === "/board-games" ? "board-games" : null;
   const isPlaystationPage = path === "/playstation";
   const isBoardGamesPage = path === "/board-games";
@@ -337,11 +339,55 @@ export function usePageModuleEffects({
 
   const celebrationType = path === "/birthday-celebrations" ? "birthday" : path === "/corporate-bookings" ? "corporate" : null;
 
-  // 1. OLD celebration packages API disabled. Ab PackageModule items use hote hain.
   useEffect(() => {
-    if (!celebrationType) return;
+    if (path !== "/birthday-celebrations") {
+      birthdayPackageRequestKey.current = "";
+      return undefined;
+    }
+
+    const params = new URLSearchParams(searchWithDevice);
+    const context = getRequestContext(searchWithDevice, qrContext);
+    const companyId = params.get("companyId") || context.companyId;
+    const branchId = params.get("branchId") || context.branchId;
+    if (!companyId || !branchId) return undefined;
+
+    const configuredModuleId = getModuleIdByName(
+      headerModulesState.items,
+      "Birthday Packages",
+    );
+    const moduleId =
+      params.get("packageModuleId") ||
+      params.get("moduleId") ||
+      configuredModuleId ||
+      (["succeeded", "failed"].includes(headerModulesState.status)
+        ? MODULE_IDS.birthdayPackages || MODULE_IDS.packages
+        : "");
+    if (!moduleId) return undefined;
+
+    const requestKey = `${companyId}:${branchId}:${moduleId}`;
+    if (birthdayPackageRequestKey.current === requestKey) return undefined;
+    birthdayPackageRequestKey.current = requestKey;
+
+    params.delete("moduleId");
+    params.set("companyId", companyId);
+    params.set("branchId", branchId);
+    params.set("packageModuleId", moduleId);
+    dispatch(
+      fetchPackageModuleItems({
+        search: params.toString(),
+        qrContext,
+        overrides: { moduleId },
+      }),
+    );
     return undefined;
-  }, [celebrationType]);
+  }, [
+    path,
+    searchWithDevice,
+    qrContext,
+    headerModulesState.items,
+    headerModulesState.status,
+    dispatch,
+  ]);
 
   // 2. Rendering + selection UI — PackageModule Redux items (children flatten karke).
   useEffect(() => {
@@ -351,7 +397,13 @@ export function usePageModuleEffects({
     const bookingLink = rootRef.current?.querySelector(".offer-sheet__cta");
     if (!packageGrid || !bookingLink) return undefined;
 
-    const defaultModuleId = MODULE_IDS[`${celebrationType}Packages`] || MODULE_IDS.packages;
+    const params = new URLSearchParams(searchWithDevice);
+    const defaultModuleId =
+      packageModuleState.moduleId ||
+      params.get("packageModuleId") ||
+      params.get("moduleId") ||
+      MODULE_IDS[`${celebrationType}Packages`] ||
+      MODULE_IDS.packages;
     const celebrationContext = getRequestContext(searchWithDevice, qrContext);
 
     const cards = [...packageGrid.querySelectorAll(".offer-package")];
@@ -413,8 +465,13 @@ export function usePageModuleEffects({
       loading.remove();
       cards.forEach((card) => { card.hidden = true; });
       packages.forEach((item, index) => {
-        const card = cards[index];
-        if (!card) return;
+        let card = cards[index];
+        if (!card) {
+          card = document.createElement("article");
+          card.className = "offer-package";
+          packageGrid.append(card);
+          cards.push(card);
+        }
         card.hidden = false;
         let title = card.querySelector("h2");
         if (!title) {
@@ -453,9 +510,10 @@ export function usePageModuleEffects({
           card.classList.remove("offer-package--child");
         }
         if (description) description.textContent = item.description || item.parentName || "";
+        const packageId = item.uidPackageId || item.uidPackageItemId || item.id;
         const details = JSON.stringify({
-          id: item.uidPackageId || item.id,
-          uidPackageItemId: item.uidPackageId,
+          id: packageId,
+          uidPackageItemId: packageId,
           uidParentPackageItemId: item.uidParentPackageItemId || "",
           name: item.name,
           price: priceText,

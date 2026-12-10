@@ -3,13 +3,15 @@ import { fetchHeaderModules } from "../store/slices/modulesSlice";
 import { fetchCardModule } from "../store/slices/cardModuleSlice";
 import { fetchPackageModuleItems } from "../store/slices/packageSlice";
 import { MODULE_IDS } from "../config/urls";
-import { getModuleIdByName, isQrEntry, resolveParam } from "../utils/appHelpers";
+import { buildMenuUrl, getModuleIdByName, resolveParam } from "../utils/appHelpers";
 import { getImageUrl } from "../utils/imageUrl";
 import { isSocialHeader } from "../utils/moduleHeaderKind";
 import {
   buildModulePageHref,
   getModuleContentType,
   getStaticModulePath,
+  isMenuModuleName,
+  isLoyaltyRewardsModuleName,
 } from "../utils/moduleRouting";
 
 const HEADER_MODULES_REFRESH_INTERVAL_MS = 15_000;
@@ -25,15 +27,17 @@ export function useHeaderModulesEffects({
   rootRef,
   renderedHeaderModulesRef,
   headerModulesRefreshPositionRef,
+  menuAppUrl,
   liveSportsUrl,
   eventsUrl,
   websiteHomeUrl,
 }) {
   useEffect(() => {
-    if (
-      !resolveParam(searchWithDevice, "companyId") ||
-      !resolveParam(searchWithDevice, "branchId")
-    ) return;
+    const companyId =
+      resolveParam(searchWithDevice, "companyId") || websiteInfo?.companyId;
+    const branchId =
+      resolveParam(searchWithDevice, "branchId") || websiteInfo?.branchId;
+    if (!companyId || !branchId) return;
     const fetchModules = () => {
       const scrollY = window.scrollY;
       const documentHeight = Math.max(
@@ -44,7 +48,12 @@ export function useHeaderModulesEffects({
         scrollY,
         wasAtBottom: documentHeight - (scrollY + window.innerHeight) <= 8,
       };
-      return dispatch(fetchHeaderModules({ search: searchWithDevice, qrContext }));
+      const params = new URLSearchParams(
+        searchWithDevice.startsWith("?") ? searchWithDevice.slice(1) : searchWithDevice,
+      );
+      params.set("companyId", companyId);
+      params.set("branchId", branchId);
+      return dispatch(fetchHeaderModules({ search: params.toString(), qrContext }));
     };
     const refreshIfVisible = () => {
       if (document.visibilityState === "visible") fetchModules();
@@ -63,7 +72,14 @@ export function useHeaderModulesEffects({
       window.removeEventListener("focus", refreshIfVisible);
       document.removeEventListener("visibilitychange", refreshIfVisible);
     };
-  }, [path, searchWithDevice, qrContext, dispatch]);
+  }, [
+    path,
+    searchWithDevice,
+    qrContext,
+    dispatch,
+    websiteInfo?.companyId,
+    websiteInfo?.branchId,
+  ]);
 
   useEffect(() => {
     let overrides = null;
@@ -71,7 +87,6 @@ export function useHeaderModulesEffects({
       "/playstation": "Playstation",
       "/board-games": "Board Games",
       "/make-it-your-moment": "Make It Your Moment",
-      "/birthday-celebrations": "Birthday Packages",
       "/corporate-bookings": "Corporate",
     };
     const cardModuleName = cardModuleNameByPath[path];
@@ -103,8 +118,15 @@ export function useHeaderModulesEffects({
     let overrides = null;
     if (path === "/exclusive-offers") {
       overrides = { moduleId: urlModuleId || MODULE_IDS.exclusiveOffers };
-    } else if (path === "/birthday-celebrations" || path === "/corporate-bookings") {
-      overrides = { moduleId: urlModuleId || MODULE_IDS.packages };
+    } else if (path === "/corporate-bookings") {
+      const configuredModuleId = getModuleIdByName(headerModulesState.items, "Corporate");
+      overrides = {
+        moduleId:
+          urlModuleId ||
+          configuredModuleId ||
+          MODULE_IDS.corporatePackages ||
+          MODULE_IDS.packages,
+      };
     }
 
     if (
@@ -115,7 +137,16 @@ export function useHeaderModulesEffects({
     ) return undefined;
     dispatch(fetchPackageModuleItems({ search: searchWithDevice, qrContext, overrides }));
     return undefined;
-  }, [path, searchWithDevice, qrContext, websiteConfigStatus, websiteInfo?.companyId, websiteInfo?.branchId, dispatch]);
+  }, [
+    path,
+    searchWithDevice,
+    qrContext,
+    websiteConfigStatus,
+    websiteInfo?.companyId,
+    websiteInfo?.branchId,
+    headerModulesState,
+    dispatch,
+  ]);
 
   useEffect(() => {
     if (path !== "/") {
@@ -167,46 +198,6 @@ export function useHeaderModulesEffects({
       String(value || "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\s+/g, " ").trim().toLowerCase();
     const isActive = (value) => String(value || "").toUpperCase() === "ACTIVE";
     const moduleAliases = { "noon food": "noon" };
-    const dashboardAliases = {
-      menus: "smart food menu",
-      menu: "smart food menu",
-      playstations: "playstation",
-      corporate: "corporate bookings",
-    };
-    const loyaltyModuleNames = new Set([
-      "desire privilege membership",
-      "privilege membership",
-      "loyalty & rewards",
-      "loyalty rewards",
-      "loyalty program",
-      "layotly program",
-    ]);
-    const dashboardGroups = [
-      {
-        selector: "#discover .dashboard-grid",
-        names: new Set(["menus", "exclusive offers", "reserve a table", "events"]),
-      },
-      {
-        selector: "#celebrate .dashboard-grid",
-        names: new Set([
-          "birthday packages",
-          "corporate",
-          "make it your moment",
-          "loyalty & rewards",
-        ]),
-      },
-      {
-        selector: "#services .dashboard-grid",
-        names: new Set([
-          "free wi-fi",
-          "live sports",
-          "playstation",
-          "playstations",
-          "board games",
-          "call waiter",
-        ]),
-      },
-    ];
     if (isDashboard) {
       root
         .querySelectorAll('[data-module-header-section], section[id^="module-header-"]')
@@ -245,6 +236,72 @@ export function useHeaderModulesEffects({
       delete link.dataset.moduleDestination;
       link.dataset.reservationCheckout = "true";
     };
+    const resolveModuleDestination = (module, existingHref = "") => {
+      const moduleName = module.moduleName || "";
+      const normalizedName = normalizeName(moduleName);
+      const isLiveSportsModule = normalizedName === "live sports";
+      const isEventsModule = normalizedName === "events";
+      const isReservationModule = normalizedName === "reserve a table";
+      const isCateringModule = normalizedName === "catering";
+
+      if (isMenuModuleName(moduleName) && !module.url) {
+        return {
+          href: buildMenuUrl(searchWithDevice, qrContext, "/categories", undefined, menuAppUrl),
+          direct: true,
+        };
+      }
+      if (!module.url && getStaticModulePath(moduleName) === "/free-wifi") {
+        return { href: `/free-wifi${searchWithDevice}` };
+      }
+      if (isReservationModule) {
+        return { href: "#reserve", reservation: true };
+      }
+      if (isLiveSportsModule) {
+        return { href: liveSportsUrl, preserveContext: true };
+      }
+      if (isEventsModule) {
+        return { href: eventsUrl, preserveContext: true };
+      }
+      if (getStaticModulePath(moduleName) === "/birthday-celebrations") {
+        return { href: buildModulePageHref(module, searchWithDevice) };
+      }
+      if (module.url) return { href: module.url, external: true };
+
+      const hasModulePage =
+        getStaticModulePath(moduleName) ||
+        getModuleContentType(module.moduleType) !== "detail" ||
+        !existingHref;
+      if (!hasModulePage) return { href: existingHref };
+      return {
+        href: isCateringModule
+          ? `${websiteHomeUrl.replace(/\/+$/, "")}/catering`
+          : buildModulePageHref(module, searchWithDevice),
+      };
+    };
+    const applyModuleDestination = (link, destination) => {
+      if (!destination) return;
+      if (destination.reservation) {
+        setReservationDestination(link);
+        return;
+      }
+      if (!destination.href) return;
+      if (destination.external) {
+        setSectionModuleDestination(link, destination.href);
+        return;
+      }
+
+      link.href = destination.href;
+      link.removeAttribute("target");
+      link.removeAttribute("rel");
+      delete link.dataset.reservationCheckout;
+      if (destination.preserveContext) {
+        delete link.dataset.moduleDestination;
+      } else if (destination.direct) {
+        link.dataset.moduleDestination = "true";
+      } else {
+        delete link.dataset.moduleDestination;
+      }
+    };
     const setDashboardFallbackIcon = (icon) => {
       const svgNamespace = "http://www.w3.org/2000/svg";
       const svg = document.createElementNS(svgNamespace, "svg");
@@ -268,44 +325,16 @@ export function useHeaderModulesEffects({
     };
     const renderDashboardCard = (module, card) => {
       const moduleName = module.moduleName || "";
-      const contentType = getModuleContentType(module.moduleType);
       const existingHref = card.getAttribute("href") || "";
-      const hasStaticPage = Boolean(getStaticModulePath(moduleName));
-      const isLiveSportsModule = normalizeName(moduleName) === "live sports";
-      const isEventsModule = normalizeName(moduleName) === "events";
-      const isReservationModule = normalizeName(moduleName) === "reserve a table";
-      const shouldCheckoutReservation = isReservationModule && !isQrEntry(searchWithDevice);
-      const isCateringModule = normalizeName(moduleName) === "catering";
-      if (!shouldCheckoutReservation) delete card.dataset.reservationCheckout;
-      const shouldOpenModulePage =
-        isLiveSportsModule ||
-        isEventsModule ||
-        shouldCheckoutReservation ||
-        isCateringModule ||
-        hasStaticPage ||
-        contentType !== "detail" ||
-        !existingHref;
-      if (shouldCheckoutReservation) {
-        setReservationDestination(card);
-      } else if (module.url && !isLiveSportsModule && !isEventsModule) {
-        setSectionModuleDestination(card, module.url);
-      } else if (shouldOpenModulePage) {
-        card.href = isLiveSportsModule
-          ? liveSportsUrl
-          : isEventsModule
-            ? eventsUrl
-          : isCateringModule
-            ? module.url || `${websiteHomeUrl.replace(/\/+$/, "")}/catering`
-            : buildModulePageHref(module, searchWithDevice);
-        card.removeAttribute("target");
-        card.removeAttribute("rel");
-        delete card.dataset.moduleDestination;
-      } else {
-        delete card.dataset.moduleDestination;
-      }
+      applyModuleDestination(
+        card,
+        resolveModuleDestination(module, existingHref),
+      );
 
       card.classList.add("lounge-card", "dashboard-card");
-      card.hidden = Boolean(module.status) && module.status.toUpperCase() !== "ACTIVE";
+      card.hidden =
+        isLoyaltyRewardsModuleName(moduleName) ||
+        (Boolean(module.status) && module.status.toUpperCase() !== "ACTIVE");
       if (module.uidModuleId) {
         card.dataset.uidModuleId = module.uidModuleId;
         card.dataset.moduleId = module.uidModuleId;
@@ -352,84 +381,6 @@ export function useHeaderModulesEffects({
         card.append(go);
       }
     };
-    const renderDashboardMainSection = (header, defaultGroup = dashboardGroups[0]) => {
-      const usedCards = new Set();
-      (header.modules || []).forEach((module) => {
-        const name = normalizeName(module.moduleName);
-        if (loyaltyModuleNames.has(name)) {
-          const loyaltyCard = [...root.querySelectorAll("#celebrate .dashboard-card")].find(
-            (card) =>
-              loyaltyModuleNames.has(
-                normalizeName(card.querySelector(":scope > strong")?.textContent),
-              ),
-          );
-          if (loyaltyCard) loyaltyCard.hidden = !isActive(module.status);
-          return;
-        }
-        const canonicalName = dashboardAliases[name] || name;
-        const group =
-          dashboardGroups.find((candidate) => candidate.names.has(name)) ||
-          dashboardGroups.find((candidate) => candidate.names.has(canonicalName)) ||
-          defaultGroup;
-        const grid = root.querySelector(group.selector);
-        if (!grid) return;
-
-        const matchingCard = [...grid.querySelectorAll(".dashboard-card")].find((candidate) => {
-          const label = normalizeName(candidate.querySelector(":scope > strong")?.textContent);
-          return !usedCards.has(candidate) && (label === canonicalName || label === name);
-        });
-        const card = matchingCard || document.createElement("a");
-        if (!matchingCard) {
-          card.className = "lounge-card dashboard-card";
-          card.href = "#";
-          grid.append(card);
-        }
-        usedCards.add(card);
-        renderDashboardCard(module, card);
-      });
-    };
-    const renderDashboardPartnerModules = (header) => {
-      const grid = root.querySelector(".dashboard-partners");
-      if (!grid) return;
-
-      (header.modules || []).forEach((module) => {
-        const name = normalizeName(module.moduleName);
-        const canonicalName = moduleAliases[name] || name;
-        const matchingLink = [...grid.querySelectorAll("a")].find((link) => {
-          const label = normalizeName(
-            link.getAttribute("aria-label") ||
-              link.querySelector("img")?.alt ||
-              link.textContent,
-          )
-            .replace(/^order (on|with) /, "")
-            .replace(/^find us on /, "");
-          return label === canonicalName;
-        });
-        const link = matchingLink || document.createElement("a");
-        if (!matchingLink) {
-          grid.append(link);
-        }
-        if (module.moduleName) {
-          link.setAttribute("aria-label", `Order with ${module.moduleName}`);
-        }
-        if (module.url) setSectionModuleDestination(link, module.url);
-        const image = link.querySelector(":scope > img");
-        if (module.icon) {
-          const logo = image || document.createElement("img");
-          logo.src = getImageUrl(module.icon);
-          logo.alt = module.moduleName || "";
-          logo.loading = "lazy";
-          if (!image) link.replaceChildren(logo);
-        } else if (image && module.moduleName) {
-          image.alt = module.moduleName;
-        } else if (!matchingLink && module.moduleName) {
-          link.textContent = module.moduleName;
-        }
-        link.hidden = !isActive(module.status);
-        if (module.uidModuleId) link.dataset.uidModuleId = module.uidModuleId;
-        if (module.moduleType) link.dataset.moduleType = module.moduleType;
-      });
-    };
     const renderDashboardSocialModules = (header) => {
       const section = root.querySelector("#connect-social");
       const grid = section?.querySelector(".dashboard-social");
@@ -460,8 +411,9 @@ export function useHeaderModulesEffects({
           image.loading = "lazy";
           icon.replaceChildren(image);
         }
-        setSectionModuleDestination(link, module.url);
-        link.hidden = !isActive(module.status);
+        applyModuleDestination(link, resolveModuleDestination(module));
+        link.hidden =
+          isLoyaltyRewardsModuleName(module.moduleName) || !isActive(module.status);
         if (module.uidModuleId) link.dataset.uidModuleId = module.uidModuleId;
         if (module.moduleType) link.dataset.moduleType = module.moduleType;
       });
@@ -469,7 +421,10 @@ export function useHeaderModulesEffects({
       if (heading) heading.textContent = header.headerName || "Stay Connected";
     };
     const renderDashboardHeaderSection = (header) => {
-      const modules = (header.modules || []).filter((module) => isActive(module.status));
+      const modules = (header.modules || []).filter(
+        (module) =>
+          isActive(module.status) && !isLoyaltyRewardsModuleName(module.moduleName),
+      );
       if (!isActive(header.status) || modules.length === 0) return;
 
       const section = document.createElement("section");
@@ -544,20 +499,6 @@ export function useHeaderModulesEffects({
       if (!header.headerCode) return;
       const headerCode = header.headerCode.toUpperCase();
       if (headerCode === "PRIMARY_NAVIGATION") return;
-      if (isDashboard && headerCode === "MAIN_SECTION") {
-        if (isActive(header.status)) renderDashboardMainSection(header);
-        return;
-      }
-      if (isDashboard && (headerCode === "ORDER_ONLINE" || headerCode === "DINING")) {
-        if (isActive(header.status)) {
-          if (headerCode === "ORDER_ONLINE") {
-            renderDashboardPartnerModules(header);
-          } else {
-            renderDashboardHeaderSection(header);
-          }
-        }
-        return;
-      }
       if (isDashboard && isSocialHeader(header)) {
         if (isActive(header.status)) renderDashboardSocialModules(header);
         return;
@@ -620,63 +561,22 @@ export function useHeaderModulesEffects({
         let card = template && !usedTemplates.has(template)
           ? template
           : template?.cloneNode(true) || document.createElement("div");
-        const contentType = getModuleContentType(module.moduleType);
         const existingHref = card.tagName === "A" ? card.getAttribute("href") : "";
-        const hasStaticPage = Boolean(getStaticModulePath(moduleName));
-        const isLiveSportsModule = key === "live sports";
-        const isEventsModule = key === "events";
-        const isReservationModule = key === "reserve a table";
-        const shouldCheckoutReservation = isReservationModule && !isQrEntry(searchWithDevice);
-        const isCateringModule = key === "catering";
-        if (!shouldCheckoutReservation) delete card.dataset.reservationCheckout;
-        const shouldOpenModulePage =
-          isLiveSportsModule ||
-          isEventsModule ||
-          shouldCheckoutReservation ||
-          isCateringModule ||
-          hasStaticPage ||
-          contentType !== "detail" ||
-          !template ||
-          !existingHref;
-        if (module.url && card.tagName !== "A") {
+        const destination = resolveModuleDestination(
+          module,
+          existingHref === "#" ? "" : existingHref,
+        );
+        if (destination?.href && card.tagName !== "A") {
           const link = document.createElement("a");
           link.className = card.className;
           link.replaceChildren(...card.childNodes);
           card = link;
         }
-        if (shouldCheckoutReservation) {
-          if (card.tagName !== "A") {
-            const link = document.createElement("a");
-            link.className = card.className;
-            link.replaceChildren(...card.childNodes);
-            card = link;
-          }
-          setReservationDestination(card);
-        } else if (module.url && !isLiveSportsModule && !isEventsModule) {
-          setSectionModuleDestination(card, module.url);
-        } else if (shouldOpenModulePage) {
-          if (card.tagName !== "A") {
-            const link = document.createElement("a");
-            link.className = card.className;
-            link.replaceChildren(...card.childNodes);
-            card = link;
-          }
-          card.href = isLiveSportsModule
-            ? liveSportsUrl
-            : isEventsModule
-              ? eventsUrl
-            : isCateringModule
-             ? module.url || `${websiteHomeUrl.replace(/\/+$/, "")}/catering`
-             : buildModulePageHref(module, searchWithDevice);
-          card.removeAttribute("target");
-          card.removeAttribute("rel");
-          delete card.dataset.moduleDestination;
-        } else {
-          delete card.dataset.moduleDestination;
-        }
+        applyModuleDestination(card, destination);
         if (template) usedTemplates.add(template);
         card.classList.add(kind === "social" ? "lounge-social__item" : "lounge-card");
-        card.hidden = !isActive(module.status);
+        card.hidden =
+          isLoyaltyRewardsModuleName(moduleName) || !isActive(module.status);
         if (module.uidModuleId) {
           card.dataset.uidModuleId = module.uidModuleId;
           card.dataset.moduleId = module.uidModuleId;
@@ -765,5 +665,13 @@ export function useHeaderModulesEffects({
     headerModulesRefreshPositionRef.current = null;
 
     return undefined;
-  }, [path, searchWithDevice, headerModulesState, liveSportsUrl, eventsUrl, websiteHomeUrl]);
+  }, [
+    path,
+    searchWithDevice,
+    headerModulesState,
+    menuAppUrl,
+    liveSportsUrl,
+    eventsUrl,
+    websiteHomeUrl,
+  ]);
 }

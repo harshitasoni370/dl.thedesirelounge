@@ -19,6 +19,10 @@ const STATIC_MODULE_PATHS = {
   "playstations": "/playstation",
   "board games": "/board-games",
   "make it your moment": "/make-it-your-moment",
+  "free wifi": "/free-wifi",
+  "free wi fi": "/free-wifi",
+  "wi fi": "/free-wifi",
+  "wifi": "/free-wifi",
   "birthday": "/birthday-celebrations",
   "birthday celebration": "/birthday-celebrations",
   "birthday celebrations": "/birthday-celebrations",
@@ -39,6 +43,92 @@ const STATIC_MODULE_PATHS = {
 
 function slugify(value) {
   return normalizeName(value).replace(/\s+/g, "-") || "module";
+}
+
+const PRIVATE_EXPERIENCE_MODULE_NAMES = new Set([
+  "private experience",
+  "private experiences",
+  "private experience enquiry",
+  "private experience enquiries",
+  "private experience booking",
+]);
+
+const PRIVATE_EXPERIENCE_OPTIONS = [
+  {
+    eventType: "Wedding / Reception",
+    path: "/private-experience/wedding-reception",
+    aliases: ["wedding", "wedding reception", "reception"],
+    matches: /\b(wedding|reception)\b/,
+  },
+  {
+    eventType: "Birthday / Anniversary",
+    path: "/private-experience/birthday-anniversary",
+    aliases: ["birthday", "birthday anniversary", "birthday celebration", "birthday celebrations", "anniversary"],
+    matches: /\b(birthday|anniversary)\b/,
+  },
+  {
+    eventType: "Catering",
+    path: "/private-experience/catering",
+    aliases: ["catering"],
+    matches: /\bcatering\b/,
+  },
+  {
+    eventType: "Private Gathering",
+    path: "/private-experience/private-gathering",
+    aliases: [
+      "private gathering",
+      "private event",
+      "private events",
+      "private function",
+      "private party",
+    ],
+    matches: /\bprivate\b.*\b(gathering|event|events|function|functions|party|parties|dinner|celebration|celebrations)\b/,
+  },
+];
+
+export function isPrivateExperienceModuleName(value) {
+  return PRIVATE_EXPERIENCE_MODULE_NAMES.has(normalizeName(value));
+}
+
+export function isLoyaltyRewardsModuleName(value) {
+  return /\b(loyalty|rewards?)\b/.test(normalizeName(value));
+}
+
+export function isMenuModuleName(value) {
+  return ["menu", "menus"].includes(normalizeName(value));
+}
+
+export function getPrivateExperienceOption(value) {
+  const normalizedValue = normalizeName(value);
+  return PRIVATE_EXPERIENCE_OPTIONS.find(
+    (option) =>
+      normalizeName(option.eventType) === normalizedValue ||
+      option.aliases.includes(normalizedValue) ||
+      option.matches.test(normalizedValue) ||
+      option.path === String(value || "").trim().replace(/\/+$/, "").toLowerCase(),
+  ) || null;
+}
+
+export function buildPrivateExperienceCheckoutHref(
+  module,
+  search = "",
+  menuAppUrl = "",
+  { eventType = "" } = {},
+) {
+  const moduleName = String(module?.moduleName || "").trim();
+  const moduleId = String(module?.uidModuleId || "").trim();
+  const selectedEventType = String(eventType || moduleName).trim();
+  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+
+  params.delete("auth");
+  params.set("reservationCategory", "PRIVATE_EXPERIENCE");
+  params.set("bookingType", selectedEventType || "Private Experience");
+  if (selectedEventType) params.set("eventType", selectedEventType);
+  if (moduleId) params.set("moduleId", moduleId);
+  if (moduleName) params.set("moduleName", moduleName);
+  if (module?.moduleType) params.set("moduleType", module.moduleType);
+
+  return `${String(menuAppUrl).replace(/\/+$/, "")}/checkout?${params.toString()}`;
 }
 
 export function getStaticModulePath(moduleName) {

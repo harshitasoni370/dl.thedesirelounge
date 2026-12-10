@@ -1,13 +1,11 @@
+import LoungePageHeader from "../components/LoungePageHeader";
+
 export default function FreeWifiPage({
   siteName,
   logoUrl,
   wifiSettings,
   wifiSettingsStatus = "idle",
   wifiSettingsError = "",
-  accessStatus,
-  accessError,
-  isReturningCustomer,
-  onRetry,
   onRetryWifiSettings,
   homeHref = "/",
 }) {
@@ -22,19 +20,7 @@ export default function FreeWifiPage({
       </div>
 
       <div className="lounge-shell bg-games-shell">
-        <header className="lounge-header">
-          <a className="logo lounge-header__logo" href={homeHref} aria-label={`${siteName || "Digital Lounge"} home`}>
-            {logoUrl && <img className="logo__mark" src={logoUrl} alt="" width="48" height="48" />}
-            <span className="logo__copy">
-              <span className="logo__text">{siteName || "DESIRE"}</span>
-              <span className="logo__tag">{siteName ? "DIGITAL LOUNGE" : "SHEESHA LOUNGE"}</span>
-            </span>
-          </a>
-          <a className="bg-games-back" href={homeHref} aria-label="Back to Digital Lounge">
-            <span aria-hidden="true">‹</span>
-            <span>Lounge</span>
-          </a>
-        </header>
+        <LoungePageHeader siteName={siteName} logoUrl={logoUrl} homeHref={homeHref} />
 
         <main id="main" className="lounge-main bg-games-main">
           <article className="offer-sheet">
@@ -47,39 +33,7 @@ export default function FreeWifiPage({
 
               <p className="offer-sheet__tagline">Stay connected while you relax.</p>
 
-              {accessStatus === "idle" || accessStatus === "loading" ? (
-                <p className="free-wifi-message" role="status">Checking your guest access…</p>
-              ) : accessStatus === "failed" && !wifiSettings?.enabled ? (
-                <div>
-                  <p className="free-wifi-message" role="alert">
-                    {accessError || "We couldn’t verify your guest access. Please try again or ask our team for help."}
-                  </p>
-                  <button
-                    className="offer-sheet__cta"
-                    type="button"
-                    onClick={onRetry}
-                  >
-                    Try again
-                  </button>
-                </div>
-              ) : accessStatus === "succeeded" && isReturningCustomer === false ? (
-                <p className="free-wifi-message" role="status">
-                  Opening the reservation page…
-                </p>
-              ) : accessStatus === "succeeded" && isReturningCustomer !== true ? (
-                <div>
-                  <p className="free-wifi-message" role="alert">
-                    We couldn’t determine your guest status. Please try again or ask our team for help.
-                  </p>
-                  <button
-                    className="offer-sheet__cta"
-                    type="button"
-                    onClick={onRetry}
-                  >
-                    Retry verification
-                  </button>
-                </div>
-              ) : wifiSettingsStatus === "idle" || wifiSettingsStatus === "loading" ? (
+              {wifiSettingsStatus === "idle" || wifiSettingsStatus === "loading" ? (
                 <p className="free-wifi-message" role="status">Loading Wi-Fi details…</p>
               ) : wifiSettingsStatus === "failed" ? (
                 <div>

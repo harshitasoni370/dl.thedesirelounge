@@ -455,6 +455,46 @@
   margin-bottom: 0.3rem;
 }
 
+.dashboard-order-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.55rem;
+  margin: 0.6rem 0 0.85rem;
+}
+
+.dashboard-order-option {
+  display: grid;
+  gap: 0.3rem;
+  min-height: 4.5rem;
+  align-content: center;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid rgba(240, 207, 105, 0.4);
+  border-radius: 10px;
+  background: rgba(5, 5, 5, 0.78);
+}
+
+.dashboard-order-option:hover {
+  border-color: var(--dashboard-gold);
+  background: rgba(201, 162, 75, 0.1);
+}
+
+.dashboard-order-option strong {
+  color: var(--dashboard-gold);
+  font-size: 0.82rem;
+}
+
+.dashboard-order-option small {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.dashboard-order-delivery-title {
+  margin: 0 0 0.45rem;
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .dashboard-partners {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));

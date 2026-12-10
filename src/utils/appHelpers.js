@@ -11,6 +11,39 @@ const DEFAULT_CELEBRATION_MODULE_IDS = {
   corporate: "02ea8929-ad23-47a0-b416-db1d0f33ec46",
 };
 const DEFAULT_MEMBERSHIP_MODULE_ID = "b38fa611-ea6c-4414-9398-fbe6ca1d314c";
+
+function getCurrentTableName(search) {
+  const params = new URLSearchParams(search);
+  for (const key of ["tableCode", "tableNumber", "tableNo", "tableName", "name", "tn"]) {
+    const value = params.get(key)?.trim();
+    if (value) return value;
+  }
+  return "";
+}
+
+function normalizeTableName(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^table/, "");
+}
+
+function qrContextMatchesCurrentTable(search, qrContext, data) {
+  const currentTableName = getCurrentTableName(search);
+  if (!currentTableName) return true;
+
+  const contextParams = qrContext?.params || {};
+  const contextTableName =
+    contextParams.tableCode ||
+    contextParams.tableNumber ||
+    contextParams.tableNo ||
+    contextParams.tableName ||
+    contextParams.name ||
+    data.tableNumber ||
+    data.tableNo ||
+    data.tableName ||
+    "";
+  return !contextTableName ||
+    normalizeTableName(currentTableName) === normalizeTableName(contextTableName);
+}
+
 export function normalizePath(path) {
   if (!path || path === "/index.html" || path === "/index") return "/";
   if (path === "/events.html" || path === "/events") return "/sunday-brunch";
@@ -28,17 +61,24 @@ export function normalizePath(path) {
 export function buildMenuUrl(search, qrContext, pathname = "/", deviceId, menuAppUrl = MENU_APP_URL) {
   const inParams = new URLSearchParams(search);
   const data = getActiveQrData(search, qrContext);
+  const tableData = qrContextMatchesCurrentTable(search, qrContext, data) ? data : {};
   const out = new URLSearchParams();
+
+  if (inParams.get("orderType")) out.set("orderType", inParams.get("orderType"));
 
   const pick = ["companyId", "branchId", "tableId", "moduleId", "sessionId", "tableSessionId"];
   pick.forEach((key) => {
-    const v = data[key] || resolveParam(search, key);
+    const contextValue = ["tableId", "sessionId", "tableSessionId"].includes(key)
+      ? tableData[key]
+      : data[key];
+    const v = resolveParam(search, key) || contextValue;
     if (v) out.set(key, v);
   });
   const tableName =
-    data.tableName ||
-    data.tableNumber ||
-    data.tableNo ||
+    getCurrentTableName(search) ||
+    tableData.tableName ||
+    tableData.tableNumber ||
+    tableData.tableNo ||
     resolveParam(search, "tableName") ||
     resolveParam(search, "tableNumber") ||
     resolveParam(search, "tableNo") ||
@@ -49,6 +89,8 @@ export function buildMenuUrl(search, qrContext, pathname = "/", deviceId, menuAp
   if (inParams.get("reservationTitle")) out.set("rt", inParams.get("reservationTitle"));
   if (inParams.get("bookingType")) out.set("bt", inParams.get("bookingType"));
   if (inParams.get("step")) out.set("s", inParams.get("step"));
+  if (inParams.get("auth")) out.set("auth", inParams.get("auth"));
+  if (inParams.get("returnTo")) out.set("returnTo", inParams.get("returnTo"));
   if (inParams.get("hideSteps") === "true") out.set("hs", "1");
   if (inParams.get("hideCardIcon") === "true") out.set("hc", "1");
   if (inParams.get("gameId")) out.set("gid", inParams.get("gameId"));
@@ -117,7 +159,8 @@ export function resolveParam(search, key) {
 }
 
 export function getActiveQrData(search, qrContext) {
-  return isQrEntry(search) ? qrContext?.data || {} : {};
+  const data = qrContext?.data || {};
+  return isQrEntry(search) && qrContextMatchesCurrentTable(search, qrContext, data) ? data : {};
 }
 
 export function getExtraDetails(search) {
@@ -337,20 +380,22 @@ export function getGameContext(search, qrContext) {
 export function getRequestContext(search, qrContext) {
   const context = getGameContext(search, qrContext) || {};
   const data = getActiveQrData(search, qrContext);
+  const tableData = qrContextMatchesCurrentTable(search, qrContext, data) ? data : {};
   return {
     ...context,
-    tableId: data.tableId || resolveParam(search, "tableId") || "",
+    tableId: resolveParam(search, "tableId") || tableData.tableId || "",
     moduleId: resolveParam(search, "moduleId") || data.moduleId || "",
     tableSessionId:
-      data.tableSessionId ||
-      data.sessionId ||
       resolveParam(search, "tableSessionId") ||
       resolveParam(search, "sessionId") ||
+      tableData.tableSessionId ||
+      tableData.sessionId ||
       "",
-       tableNumber:
-         data.tableNumber ||
-         data.tableNo ||
-         data.tableName ||
+    tableNumber:
+         getCurrentTableName(search) ||
+         tableData.tableNumber ||
+         tableData.tableNo ||
+         tableData.tableName ||
          resolveParam(search, "tableNumber") ||
          resolveParam(search, "tableNo") ||
          resolveParam(search, "tableName") ||

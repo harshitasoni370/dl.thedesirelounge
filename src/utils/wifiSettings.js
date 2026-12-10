@@ -51,6 +51,8 @@ export function hasExitedWifiSession(session = {}) {
 
   const isExited = session.isExited ?? session.IsExited;
   const isCheckedOut = session.isCheckedOut ?? session.IsCheckedOut;
+  const isClosed = session.isClosed ?? session.IsClosed;
+  const isSettled = session.isSettled ?? session.IsSettled;
   const status = String(session.sessionStatus ?? session.SessionStatus ?? "")
     .trim()
     .toLowerCase()
@@ -61,7 +63,9 @@ export function hasExitedWifiSession(session = {}) {
   return (
     isTrue(isExited) ||
     isTrue(isCheckedOut) ||
-    ["exited", "checked_out", "checkedout"].includes(status)
+    isTrue(isClosed) ||
+    isTrue(isSettled) ||
+    ["exited", "checked_out", "checkedout", "closed", "settled", "bill_settled", "completed", "ended"].includes(status)
   );
 }
 
