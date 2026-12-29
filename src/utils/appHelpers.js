@@ -1,9 +1,14 @@
 import { DEFAULT_COUNTRY_CODE, URLS } from "../config/urls";
 import { getStaticModulePath } from "./moduleRouting";
 import { notifyWhatsApp, buildReservationWhatsAppMessage } from "./whatsapp";
-import { appendQrOriginParams, isQrEntry } from "./qrEntry.js";
+import { buildPackageCheckoutMetadata } from "./packageCheckout.js";
+import {
+  appendQrOriginParams,
+  isQrEntry,
+  isRestaurantTableEntry,
+} from "./qrEntry.js";
 
-export { isQrEntry };
+export { isQrEntry, isRestaurantTableEntry };
 
 const MENU_APP_URL = URLS.app.menuApp;
 const DEFAULT_CELEBRATION_MODULE_IDS = {
@@ -46,7 +51,6 @@ function qrContextMatchesCurrentTable(search, qrContext, data) {
 
 export function normalizePath(path) {
   if (!path || path === "/index.html" || path === "/index") return "/";
-  if (path === "/events.html" || path === "/events") return "/sunday-brunch";
   if (path === "/live-sports.html" || path === "/live-sports") return "/";
   if (path === "/gallery.html" || path === "/gallery" || path === "/about.html" || path === "/about") return "/";
   const normalizedPath = path.endsWith("/") && path.length > 1 ? path.slice(0, -1) : path;
@@ -98,6 +102,9 @@ export function buildMenuUrl(search, qrContext, pathname = "/", deviceId, menuAp
   if (inParams.get("categoryName")) out.set("cn", inParams.get("categoryName"));
   if (inParams.get("extraDetails")) out.set("xd", inParams.get("extraDetails"));
   if (inParams.get("price")) out.set("p", inParams.get("price"));
+  for (const key of ["packageName", "packageDescription", "packagePrice", "budget"]) {
+    if (inParams.get(key)) out.set(key, inParams.get(key));
+  }
   if (inParams.get("momentId")) out.set("mid", inParams.get("momentId"));
   if (inParams.get("eventName")) out.set("en", inParams.get("eventName"));
 
@@ -272,13 +279,15 @@ export function buildMomentMenuUrl(search, qrContext, moment, context, deviceId,
 export function buildPackageMenuUrl(search, qrContext, packageDetails, deviceId, returningCustomer, menuAppUrl = MENU_APP_URL) {
   const context = getRequestContext(search, qrContext);
   const preserveTableContext = isQrEntry(search);
-  const price = String(packageDetails.price || "").match(/[\d.]+/)?.[0] || "";
-  const extraDetails = {
-    id: packageDetails.id || null,
-    name: packageDetails.name,
-    type: packageDetails.type,
-    price: price || packageDetails.price || null,
-  };
+  const {
+    packageName,
+    description,
+    price,
+    budget,
+    packagePrice,
+    eventTypeId,
+    extraDetails,
+  } = buildPackageCheckoutMetadata(packageDetails);
   const out = new URLSearchParams();
   const companyId = packageDetails.companyId || context.companyId;
   const branchId = packageDetails.branchId || context.branchId;
@@ -293,11 +302,25 @@ export function buildPackageMenuUrl(search, qrContext, packageDetails, deviceId,
   out.set("mid", packageDetails.moduleId || context.moduleId);
   out.set("cat", packageDetails.category);
   out.set("rc", packageDetails.category);
-  out.set("rt", packageDetails.name);
+  out.set("rt", packageName);
   out.set("cn", packageDetails.categoryName);
-  out.set("en", packageDetails.name);
+  out.set("en", packageName);
   out.set("bt", packageDetails.bookingType);
-  if (price) out.set("p", price);
+  if (packageDetails.category) out.set("category", packageDetails.category);
+  if (packageDetails.category) out.set("reservationCategory", packageDetails.category);
+  if (packageName) out.set("reservationTitle", packageName);
+  if (packageDetails.bookingType) out.set("bookingType", packageDetails.bookingType);
+  if (packageName) out.set("packageName", packageName);
+  if (description) out.set("packageDescription", description);
+  if (packagePrice) out.set("packagePrice", String(packagePrice));
+  if (budget) out.set("budget", String(budget));
+  if (eventTypeId) {
+    out.set("eventtypeid", eventTypeId);
+  }
+  if (price) {
+    out.set("p", price);
+    out.set("price", price);
+  }
   out.set("xd", JSON.stringify(extraDetails));
   out.set("s", "about-you");
   out.set("hs", "1");
@@ -637,9 +660,12 @@ export function initReservation(root, context, dispatch, deviceId, returningCust
 
   const note = form.querySelector("#reserve-note");
   const preferredCategory = resolveParam(window.location.search, "reservationCategory");
+  const packageName =
+    resolveParam(window.location.search, "packageName") ||
+    resolveParam(window.location.search, "reservationTitle");
   const modalTitle = root.querySelector("#reserve-modal-title");
   const updateTitle = (category) => {
-    if (modalTitle) modalTitle.textContent = getReservationTitle(category);
+    if (modalTitle) modalTitle.textContent = packageName || getReservationTitle(category);
   };
   updateTitle(preferredCategory || "TABLE_RESERVATION");
 
@@ -686,7 +712,10 @@ export function initReservation(root, context, dispatch, deviceId, returningCust
             dateOfBirth,
             guestCount: Number(formData.get("guests") || 1),
             reservationDateTime,
-            reservationTitle: formData.get("reservationCategory") || "TABLE_RESERVATION",
+            reservationTitle:
+              packageName ||
+              formData.get("reservationCategory") ||
+              "TABLE_RESERVATION",
             tableId,
             specialRequest: (formData.get("notes") || "").toString().trim(),
             extraDetails,
@@ -699,7 +728,10 @@ export function initReservation(root, context, dispatch, deviceId, returningCust
 
       notifyWhatsApp(
         buildReservationWhatsAppMessage({
-          reservationTitle: formData.get("reservationCategory") || "TABLE_RESERVATION",
+          reservationTitle:
+            packageName ||
+            formData.get("reservationCategory") ||
+            "TABLE_RESERVATION",
           guestName,
           mobile,
           countryCode,

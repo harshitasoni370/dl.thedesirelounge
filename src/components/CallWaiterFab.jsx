@@ -1,25 +1,50 @@
 import { useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { selectDeviceId, selectQrContext } from "../store/slices/qrContextSlice";
-import { getActiveQrData, isQrEntry, normalizePath } from "../utils/appHelpers";
+import {
+  getActiveQrData,
+  isRestaurantTableEntry,
+  normalizePath,
+} from "../utils/appHelpers";
+import { hasExitedWifiSession } from "../utils/wifiSettings";
+import { useCustomerPortal } from "./CustomerPortal";
 
 function CallWaiterFab() {
   const location = useLocation();
   const qrContext = useSelector(selectQrContext);
   const deviceId = useSelector(selectDeviceId);
+  const customerPortal = useCustomerPortal();
+  const selectedTableId = customerPortal.selectedTableId;
+  const selectedTableName =
+    customerPortal.selectedTable?.name ||
+    customerPortal.tables.find((table) => table.id === selectedTableId)?.name ||
+    "";
   const params = new URLSearchParams(location.search);
   const qrData = getActiveQrData(location.search, qrContext);
-  const companyId = qrData.companyId || params.get("companyId") || params.get("cid");
-  const branchId = qrData.branchId || params.get("branchId") || params.get("bid");
+  const companyId =
+    params.get("companyId") ||
+    params.get("cid") ||
+    customerPortal.companyId ||
+    qrData.companyId;
+  const branchId =
+    params.get("branchId") ||
+    params.get("bid") ||
+    customerPortal.branchId ||
+    qrData.branchId;
 
   params.delete("cid");
   params.delete("bid");
+  params.delete("tid");
+  params.delete("tn");
   if (companyId) params.set("companyId", companyId);
   if (branchId) params.set("branchId", branchId);
   if (deviceId) params.set("deviceId", deviceId);
+  if (selectedTableId) params.set("tid", selectedTableId);
+  if (selectedTableName) params.set("tn", selectedTableName);
 
   if (
-    !isQrEntry(location.search) ||
+    !isRestaurantTableEntry(location.search, qrContext, selectedTableId) ||
+    hasExitedWifiSession(qrContext?.data) ||
     ["/call-waiter", "/screen-recording"].includes(normalizePath(location.pathname))
   ) {
     return null;

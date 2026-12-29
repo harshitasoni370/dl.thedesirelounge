@@ -10,6 +10,10 @@ import {
   normalizeCategory,
   renderGameCards,
 } from "../utils/appHelpers";
+import {
+  getBirthdayPackageModuleId,
+  getModuleIdByStaticPath,
+} from "../utils/moduleRouting";
 
 export function usePageModuleEffects({
   path,
@@ -139,6 +143,10 @@ export function usePageModuleEffects({
       });
       const moduleName = pageMode === "playstation" ? "Playstation" : "Board Games";
       const moduleId =
+        getModuleIdByStaticPath(
+          headerModulesState.items,
+          isPlaystationPage ? "/playstation" : "/board-games",
+        ) ||
         getModuleIdByName(headerModulesState.items, moduleName) ||
         new URLSearchParams(searchWithDevice).get("moduleId") ||
         "";
@@ -351,10 +359,7 @@ export function usePageModuleEffects({
     const branchId = params.get("branchId") || context.branchId;
     if (!companyId || !branchId) return undefined;
 
-    const configuredModuleId = getModuleIdByName(
-      headerModulesState.items,
-      "Birthday Packages",
-    );
+    const configuredModuleId = getBirthdayPackageModuleId(headerModulesState.items);
     const moduleId =
       params.get("packageModuleId") ||
       params.get("moduleId") ||

@@ -1,21 +1,44 @@
-import { getDefaultMenuAppUrl } from "../utils/domainUrls.js";
+import {
+  getApiEnvironment,
+  getDefaultMenuAppUrl,
+} from "../utils/domainUrls.js";
 
 const currentHost = typeof window !== "undefined" ? window.location.hostname : "";
 const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
-const defaultMenuAppUrl = getDefaultMenuAppUrl(
-  currentHost,
-  import.meta.env.VITE_WEBSITE_DOMAIN,
-);
-const externalBaseUrl = (
-  import.meta.env.VITE_WEBSITE_URL || currentOrigin || "https://thedesirelounge.com"
-).replace(/\/+$/, "");
-const menuAppUrl = import.meta.env.VITE_MENU_APP_URL || defaultMenuAppUrl;
-const environment =
-  import.meta.env.VITE_APP_ENV || (import.meta.env.MODE === "production" ? "production" : "uat");
-
 // One API root controls Website, QR, and feature requests in every environment.
 const CONFIGURED_API_BASE = import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, "");
 const API_ORIGIN = new URL(CONFIGURED_API_BASE).origin;
+const environment = getApiEnvironment(CONFIGURED_API_BASE);
+const configuredWebsiteDomain = import.meta.env.VITE_WEBSITE_DOMAIN?.trim() || "";
+const defaultMenuAppUrl = getDefaultMenuAppUrl(currentHost, configuredWebsiteDomain);
+const isLocalHost = (hostname) =>
+  !hostname ||
+  hostname === "localhost" ||
+  hostname === "::1" ||
+  hostname.startsWith("127.") ||
+  hostname.endsWith(".localhost");
+const isLocalUrl = (value) => {
+  if (!value) return false;
+  try {
+    return isLocalHost(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+};
+const localWebsiteHost = configuredWebsiteDomain.replace(/^(?:dl-|dl\.|www\.)/i, "");
+const fallbackWebsiteUrl = isLocalHost(currentHost)
+  ? (localWebsiteHost ? `https://${localWebsiteHost}` : "")
+  : currentOrigin;
+const websiteUrlOverride = import.meta.env.VITE_WEBSITE_URL;
+const externalBaseUrl = (
+  websiteUrlOverride && !isLocalUrl(websiteUrlOverride)
+    ? websiteUrlOverride
+    : fallbackWebsiteUrl
+).replace(/\/+$/, "");
+const menuAppUrlOverride = import.meta.env.VITE_MENU_APP_URL;
+const menuAppUrl = menuAppUrlOverride && !isLocalUrl(menuAppUrlOverride)
+  ? menuAppUrlOverride
+  : defaultMenuAppUrl;
 const UPSTREAM_BASE = import.meta.env.DEV
   ? (import.meta.env.VITE_API_PROXY_BASE || "/api").replace(/\/+$/, "")
   : CONFIGURED_API_BASE;
@@ -32,6 +55,7 @@ export const API = {
     qrCheckDevice: `${UPSTREAM_BASE}/QR/checkDevice`,
     customerSendOtp: `${UPSTREAM_BASE}/customer/sendotp`,
     customerVerifyOtp: `${UPSTREAM_BASE}/customer/verifyotp`,
+    customerGuest: `${UPSTREAM_BASE}/customer/guest`,
     customerMe: `${UPSTREAM_BASE}/customer/me`,
     customerLogout: `${UPSTREAM_BASE}/customer/logout`,
     wifiSettings: "/wifi-api/get-wifi-res",

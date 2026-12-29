@@ -2,16 +2,27 @@ import { useEffect } from "react";
 import { fetchHeaderModules } from "../store/slices/modulesSlice";
 import { fetchCardModule } from "../store/slices/cardModuleSlice";
 import { fetchPackageModuleItems } from "../store/slices/packageSlice";
-import { MODULE_IDS } from "../config/urls";
+import { MODULE_IDS, URLS } from "../config/urls";
 import { buildMenuUrl, getModuleIdByName, resolveParam } from "../utils/appHelpers";
 import { getImageUrl } from "../utils/imageUrl";
-import { isSocialHeader } from "../utils/moduleHeaderKind";
+import { resolveNavigationUrl } from "../utils/domainUrls";
+import {
+  getSocialConnectModules,
+  isSocialHeader,
+} from "../utils/moduleHeaderKind";
 import {
   buildModulePageHref,
   getModuleContentType,
   getStaticModulePath,
+  getStaticModulePathForModule,
+  getCorporateBookingModuleId,
+  getModuleIdByStaticPath,
   isMenuModuleName,
   isLoyaltyRewardsModuleName,
+  isLiveSportsModuleName,
+  isEventsModuleName,
+  isReservationModuleName,
+  isCateringModuleName,
 } from "../utils/moduleRouting";
 
 const HEADER_MODULES_REFRESH_INTERVAL_MS = 15_000;
@@ -83,22 +94,21 @@ export function useHeaderModulesEffects({
 
   useEffect(() => {
     let overrides = null;
-    const cardModuleNameByPath = {
-      "/playstation": "Playstation",
-      "/board-games": "Board Games",
-      "/make-it-your-moment": "Make It Your Moment",
-      "/corporate-bookings": "Corporate",
-    };
-    const cardModuleName = cardModuleNameByPath[path];
-    if (cardModuleName) {
+    const cardModulePaths = [
+      "/playstation",
+      "/board-games",
+      "/make-it-your-moment",
+      "/corporate-bookings",
+    ];
+    if (cardModulePaths.includes(path)) {
       if (headerModulesState.status === "failed") {
         console.error("Unable to load header modules", headerModulesState.error);
         return undefined;
       }
       if (headerModulesState.status !== "succeeded") return undefined;
-      const moduleId = getModuleIdByName(headerModulesState.items, cardModuleName);
+      const moduleId = getModuleIdByStaticPath(headerModulesState.items, path);
       if (!moduleId) {
-        console.error(`Active ${cardModuleName} module was not found in header modules.`);
+        console.error(`Active module for ${path} was not found in header modules.`);
         return undefined;
       }
       overrides = { moduleId };
@@ -119,13 +129,14 @@ export function useHeaderModulesEffects({
     if (path === "/exclusive-offers") {
       overrides = { moduleId: urlModuleId || MODULE_IDS.exclusiveOffers };
     } else if (path === "/corporate-bookings") {
-      const configuredModuleId = getModuleIdByName(headerModulesState.items, "Corporate");
+      const configuredModuleId = getCorporateBookingModuleId(headerModulesState.items);
       overrides = {
         moduleId:
           urlModuleId ||
           configuredModuleId ||
-          MODULE_IDS.corporatePackages ||
-          MODULE_IDS.packages,
+          (["succeeded", "failed"].includes(headerModulesState.status)
+            ? MODULE_IDS.corporatePackages || MODULE_IDS.packages
+            : ""),
       };
     }
 
@@ -238,11 +249,10 @@ export function useHeaderModulesEffects({
     };
     const resolveModuleDestination = (module, existingHref = "") => {
       const moduleName = module.moduleName || "";
-      const normalizedName = normalizeName(moduleName);
-      const isLiveSportsModule = normalizedName === "live sports";
-      const isEventsModule = normalizedName === "events";
-      const isReservationModule = normalizedName === "reserve a table";
-      const isCateringModule = normalizedName === "catering";
+      const isLiveSportsModule = isLiveSportsModuleName(moduleName);
+      const isEventsModule = isEventsModuleName(moduleName);
+      const isReservationModule = isReservationModuleName(moduleName);
+      const isCateringModule = isCateringModuleName(moduleName);
 
       if (isMenuModuleName(moduleName) && !module.url) {
         return {
@@ -253,6 +263,9 @@ export function useHeaderModulesEffects({
       if (!module.url && getStaticModulePath(moduleName) === "/free-wifi") {
         return { href: `/free-wifi${searchWithDevice}` };
       }
+      if (getStaticModulePathForModule(module)) {
+        return { href: buildModulePageHref(module, searchWithDevice) };
+      }
       if (isReservationModule) {
         return { href: "#reserve", reservation: true };
       }
@@ -262,10 +275,12 @@ export function useHeaderModulesEffects({
       if (isEventsModule) {
         return { href: eventsUrl, preserveContext: true };
       }
-      if (getStaticModulePath(moduleName) === "/birthday-celebrations") {
-        return { href: buildModulePageHref(module, searchWithDevice) };
+      if (module.url) {
+        return {
+          href: resolveNavigationUrl(module.url, websiteInfo, URLS.environment),
+          external: true,
+        };
       }
-      if (module.url) return { href: module.url, external: true };
 
       const hasModulePage =
         getStaticModulePath(moduleName) ||
@@ -353,6 +368,10 @@ export function useHeaderModulesEffects({
         image.src = getImageUrl(module.icon);
         image.alt = "";
         image.loading = "lazy";
+        image.addEventListener("error", () => {
+          console.error(`Unable to load module icon: ${image.src}`);
+          if (icon.contains(image)) setDashboardFallbackIcon(icon);
+        }, { once: true });
         icon.replaceChildren(image);
       } else if (!icon.childElementCount) {
         setDashboardFallbackIcon(icon);
@@ -381,18 +400,23 @@ export function useHeaderModulesEffects({
         card.append(go);
       }
     };
-    const renderDashboardSocialModules = (header) => {
+    const renderDashboardSocialModules = (modules, headerName) => {
       const section = root.querySelector("#connect-social");
       const grid = section?.querySelector(".dashboard-social");
       if (!section || !grid) return;
 
-      (header.modules || []).forEach((module) => {
+      grid.querySelectorAll("[data-dynamic-social-module]").forEach((link) => link.remove());
+      const usedLinks = new Set();
+      modules.forEach((module) => {
         const name = normalizeName(module.moduleName);
         const matchingLink = [...grid.querySelectorAll("a")].find(
-          (link) => normalizeName(link.querySelector("strong")?.textContent) === name,
+          (link) =>
+            !usedLinks.has(link) &&
+            normalizeName(link.querySelector("strong")?.textContent) === name,
         );
         const link = matchingLink || document.createElement("a");
         if (!matchingLink) {
+          link.dataset.dynamicSocialModule = "true";
           const icon = document.createElement("span");
           icon.className = "dashboard-social__icon";
           icon.textContent = module.moduleName?.trim().charAt(0).toUpperCase() || "";
@@ -401,6 +425,7 @@ export function useHeaderModulesEffects({
           link.append(icon, title);
           grid.append(link);
         }
+        usedLinks.add(link);
         const title = link.querySelector(":scope > strong");
         if (title && module.moduleName) title.textContent = module.moduleName;
         const icon = link.querySelector(":scope > .dashboard-social__icon");
@@ -409,16 +434,25 @@ export function useHeaderModulesEffects({
           image.src = getImageUrl(module.icon);
           image.alt = "";
           image.loading = "lazy";
+          image.addEventListener("error", () => {
+            console.error(`Unable to load social module icon: ${image.src}`);
+            if (icon.contains(image)) {
+              icon.textContent = module.moduleName?.trim().charAt(0).toUpperCase() || "";
+            }
+          }, { once: true });
           icon.replaceChildren(image);
         }
-        applyModuleDestination(link, resolveModuleDestination(module));
+        const destination = module.url
+          ? { href: module.url, external: true }
+          : resolveModuleDestination(module);
+        applyModuleDestination(link, destination);
         link.hidden =
           isLoyaltyRewardsModuleName(module.moduleName) || !isActive(module.status);
         if (module.uidModuleId) link.dataset.uidModuleId = module.uidModuleId;
         if (module.moduleType) link.dataset.moduleType = module.moduleType;
       });
       const heading = section.querySelector(".dashboard-section__title h2");
-      if (heading) heading.textContent = header.headerName || "Stay Connected";
+      if (heading) heading.textContent = headerName || "Stay Connected";
     };
     const renderDashboardHeaderSection = (header) => {
       const modules = (header.modules || []).filter(
@@ -499,10 +533,7 @@ export function useHeaderModulesEffects({
       if (!header.headerCode) return;
       const headerCode = header.headerCode.toUpperCase();
       if (headerCode === "PRIMARY_NAVIGATION") return;
-      if (isDashboard && isSocialHeader(header)) {
-        if (isActive(header.status)) renderDashboardSocialModules(header);
-        return;
-      }
+      if (isDashboard && isSocialHeader(header)) return;
       if (isDashboard) {
         renderDashboardHeaderSection(header);
         return;
@@ -562,10 +593,13 @@ export function useHeaderModulesEffects({
           ? template
           : template?.cloneNode(true) || document.createElement("div");
         const existingHref = card.tagName === "A" ? card.getAttribute("href") : "";
-        const destination = resolveModuleDestination(
-          module,
-          existingHref === "#" ? "" : existingHref,
-        );
+        const destination =
+          kind === "social" && module.url
+            ? { href: module.url, external: true }
+            : resolveModuleDestination(
+                module,
+                existingHref === "#" ? "" : existingHref,
+              );
         if (destination?.href && card.tagName !== "A") {
           const link = document.createElement("a");
           link.className = card.className;
@@ -628,6 +662,16 @@ export function useHeaderModulesEffects({
     });
 
     if (isDashboard) {
+      const socialHeaderName = headers.find(
+        (header) =>
+          String(header.headerCode || "").toUpperCase() === "SOCIAL_CONNECT" &&
+          isActive(header.status) &&
+          header.headerName?.trim(),
+      )?.headerName;
+      renderDashboardSocialModules(
+        getSocialConnectModules(headers),
+        socialHeaderName,
+      );
       ["#discover", "#celebrate", "#services"].forEach((selector) => {
         const section = root.querySelector(selector);
         if (!section) return;
@@ -673,5 +717,7 @@ export function useHeaderModulesEffects({
     liveSportsUrl,
     eventsUrl,
     websiteHomeUrl,
+    websiteInfo?.domain,
+    websiteInfo?.domainsJson,
   ]);
 }

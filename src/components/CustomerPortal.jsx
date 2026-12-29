@@ -101,6 +101,7 @@ export function CustomerPortalProvider({
   defaultCountryCode = "+971",
   siteName = "",
   logoUrl = "",
+  menuAppUrl = URLS.app.menuApp,
   branchName = "",
   sessionTableId = "",
   sessionTableName = "",
@@ -498,7 +499,7 @@ export function CustomerPortalProvider({
   };
 
   const openLoginCheckout = () => {
-    const checkoutUrl = loginCheckoutUrl || `${URLS.app.menuApp}/checkout?step=about-you&auth=login`;
+    const checkoutUrl = loginCheckoutUrl || `${menuAppUrl}/checkout?step=about-you&auth=login`;
     window.location.assign(checkoutUrl);
   };
 
@@ -673,6 +674,8 @@ export function CustomerPortalProvider({
   const value = {
     customer,
     token,
+    companyId,
+    branchId,
     isLoading: !companyId || authCompanyId !== companyId,
     selectedTableId,
     selectedTable,
@@ -695,7 +698,7 @@ export function CustomerPortalProvider({
     },
   };
   const buildMenuAppHref = (path) => {
-    const appBaseUrl = new URL(URLS.app.menuApp, window.location.origin);
+    const appBaseUrl = new URL(menuAppUrl, window.location.origin);
     const destination = new URL(path, appBaseUrl);
     const params = new URLSearchParams(location.search);
     ["companyId", "branchId"].forEach((key) => {

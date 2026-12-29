@@ -63,3 +63,40 @@ export async function logoutCustomer(token, { signal } = {}) {
   if (error) throw new Error(error);
   return response;
 }
+
+export async function fetchGuestCustomer(
+  { companyId, deviceId },
+  { signal } = {},
+) {
+  if (!companyId) throw new Error("Company details are missing.");
+  if (!deviceId) throw new Error("Device details are missing.");
+
+  const response = await apiRequest(API.upstream.customerGuest, {
+    method: "POST",
+    body: { companyId, deviceId },
+    signal,
+  });
+  const error = getApiError(response, "Unable to identify the guest customer.");
+  if (error) throw new Error(error);
+
+  const queue = [response];
+  const visited = new Set();
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== "object" || visited.has(current)) continue;
+    visited.add(current);
+    const customerId =
+      current.customerId ||
+      current.CustomerId ||
+      current.uidCustomerId ||
+      current.UidCustomerId ||
+      current.guestCustomerId ||
+      current.GuestCustomerId ||
+      "";
+    if (customerId) return String(customerId);
+    for (const key of ["data", "Data", "result", "Result", "customer", "guest"]) {
+      if (current[key] && typeof current[key] === "object") queue.push(current[key]);
+    }
+  }
+  throw new Error("Guest customer ID was not returned.");
+}

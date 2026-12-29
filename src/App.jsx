@@ -30,7 +30,11 @@ import PrivateExperiencePage from "./pages/PrivateExperiencePage";
 import { URLS } from "./config/urls";
 import { getImageUrl } from "./utils/imageUrl";
 import { fetchWebsiteByDomainApi, fetchWifiSettingsApi } from "./utils/qrApi";
-import { getDomainUrl, getWebsiteDomain } from "./utils/domainUrls";
+import {
+  getDomainUrl,
+  getWebsiteDomain,
+  resolveNavigationUrl,
+} from "./utils/domainUrls";
 import {
   buildBackgroundCss,
   buildMediaUrl,
@@ -61,6 +65,7 @@ import {
   getRequestContext,
   hasMatchingParams,
   isQrEntry,
+  isRestaurantTableEntry,
   appendReturningParams,
   initReservation,
   isReservationTrigger,
@@ -70,7 +75,8 @@ import {
 } from "./utils/appHelpers";
 import { useHeaderModulesEffects } from "./hooks/useHeaderModulesEffects";
 import { usePageModuleEffects } from "./hooks/usePageModuleEffects";
-import { createWaiterRequest } from "./utils/waiterApi";
+import { submitReservation } from "./store/slices/reservationSlice";
+import { fetchGuestCustomer } from "./utils/customerApi";
 
 function AppContent({ onVenueChange }) {
   const location = useLocation();
@@ -126,15 +132,23 @@ function AppContent({ onVenueChange }) {
       path.endsWith("/reserve-a-table")
     );
   const menuAppUrl = useMemo(
-    () => getDomainUrl(websiteInfo, "APP", URLS.app.menuApp),
-    [websiteInfo],
+    () => getDomainUrl(websiteInfo, "APP", URLS.app.menuApp, URLS.environment),
+    [websiteInfo, URLS.environment],
   );
   const websiteHomeUrl = useMemo(
-    () => getDomainUrl(websiteInfo, "WEBSITE", URLS.website.home),
-    [websiteInfo],
+    () => getDomainUrl(websiteInfo, "WEBSITE", URLS.website.home, URLS.environment),
+    [websiteInfo, URLS.environment],
   );
-  const liveSportsUrl = import.meta.env.VITE_LIVE_SPORTS_URL || `${websiteHomeUrl}/live-sports`;
-  const eventsUrl = import.meta.env.VITE_EVENTS_URL || `${websiteHomeUrl}/events`;
+  const liveSportsUrl = resolveNavigationUrl(
+    import.meta.env.VITE_LIVE_SPORTS_URL || `${websiteHomeUrl}/live-sports`,
+    websiteInfo,
+    URLS.environment,
+  );
+  const eventsUrl = resolveNavigationUrl(
+    import.meta.env.VITE_EVENTS_URL || `${websiteHomeUrl}/events`,
+    websiteInfo,
+    URLS.environment,
+  );
   const websiteDomain = getWebsiteDomain();
   const hasWebsiteConfig = websiteConfigDomain === websiteDomain;
   const siteName = websiteInfo?.siteName?.trim();
@@ -209,10 +223,11 @@ function AppContent({ onVenueChange }) {
       loginRedirected.current = false;
       return;
     }
+    if (websiteConfigStatus !== "succeeded") return;
     if (loginRedirected.current) return;
     loginRedirected.current = true;
     window.location.assign(loginCheckoutUrl);
-  }, [loginCheckoutUrl, path]);
+  }, [loginCheckoutUrl, path, websiteConfigStatus]);
   const wifiCompanyId =
     resolveParam(searchWithDevice, "companyId") ||
     qrContext?.data?.companyId ||
@@ -292,6 +307,7 @@ function AppContent({ onVenueChange }) {
       branchId: portalBranchId,
       defaultCountryCode: websiteInfo?.countryCode || "+971",
       siteName: websiteInfo?.siteName || "",
+      menuAppUrl,
       logoUrl,
       branchName: websiteInfo?.branchName || "",
       sessionTableId: portalTableId,
@@ -303,6 +319,7 @@ function AppContent({ onVenueChange }) {
   }, [
     diningSessionEnded,
     loginCheckoutUrl,
+    menuAppUrl,
     onVenueChange,
     logoUrl,
     portalBranchId,
@@ -396,6 +413,7 @@ function AppContent({ onVenueChange }) {
   useEffect(() => {
     if (
       path !== "/free-wifi" ||
+      websiteConfigStatus !== "succeeded" ||
       isCustomerAuthLoading ||
       signedInCustomer
     ) {
@@ -410,6 +428,7 @@ function AppContent({ onVenueChange }) {
     loginCheckoutUrl,
     path,
     signedInCustomer,
+    websiteConfigStatus,
   ]);
 
   useEffect(() => {
@@ -605,6 +624,7 @@ function AppContent({ onVenueChange }) {
         eventsUrl,
         reserveUrl: URLS.website.reserve.replace(URLS.website.home, websiteHomeUrl),
         headerModules: headerModulesState.items,
+        websiteInfo,
         search: searchWithDevice,
       });
       drawerPanel.replaceChildren();
@@ -692,20 +712,15 @@ function AppContent({ onVenueChange }) {
     const onLink = (e) => {
       const link = e.currentTarget;
       const href = link.getAttribute("href");
-      const linkLabel = link.querySelector("h2, strong")?.textContent?.trim().toLowerCase()
-        || link.textContent?.trim().toLowerCase();
-      if (linkLabel === "events" || href === eventsUrl) {
-        e.preventDefault();
-        const targetUrl = new URL(eventsUrl);
-        const currentParams = new URLSearchParams(searchWithDevice);
-        currentParams.forEach((value, key) => {
-          if (!targetUrl.searchParams.has(key)) targetUrl.searchParams.set(key, value);
-        });
-        window.location.assign(targetUrl.toString());
+      if (link.dataset.moduleDestination === "true" || link.closest("#order-online, #connect-social")) {
         return;
       }
-      if (link.dataset.moduleDestination === "true") return;
-      if (link.closest("#order-online, #connect-social")) return;
+      const resolvedHref = resolveNavigationUrl(href, websiteInfo, URLS.environment);
+      if (resolvedHref !== href) {
+        e.preventDefault();
+        window.location.assign(resolvedHref);
+        return;
+      }
       const isWifiLink =
         link.querySelector("h2, strong")?.textContent?.trim().toLowerCase() === "free wi-fi";
       if (isWifiLink) {
@@ -898,6 +913,7 @@ function AppContent({ onVenueChange }) {
   menuAppUrl,
   liveSportsUrl,
   eventsUrl,
+  websiteInfo,
   navigate,
   dispatch
 ]);
@@ -949,6 +965,7 @@ function AppContent({ onVenueChange }) {
     headerModulesRefreshPositionRef,
     menuAppUrl,
     liveSportsUrl,
+    eventsUrl,
     websiteHomeUrl,
   });
 
@@ -1009,17 +1026,29 @@ function AppContent({ onVenueChange }) {
 
   useEffect(() => {
     if (path !== "/menu") return;
+    if (websiteConfigStatus !== "succeeded") return;
     if (qrContextBlocked) return;
     const hasFreshContext = qrContext?.data && hasMatchingParams(searchWithDevice, qrContext.params);
     const canRedirect = !location.search || hasFreshContext || qrContextStatus === "failed";
     if (canRedirect) window.location.replace(buildMenuUrl(searchWithDevice, qrContext, "/", deviceId, menuAppUrl));
-  }, [path, searchWithDevice, location.search, qrContext, qrContextStatus, qrContextBlocked, deviceId, menuAppUrl]);
+  }, [path, searchWithDevice, location.search, qrContext, qrContextStatus, qrContextBlocked, deviceId, menuAppUrl, websiteConfigStatus]);
 
   if (path === "/screen-recording") {
     return <Navigate to={`/${searchWithDevice}`} replace />;
   }
 
   if (path === "/login") {
+    if (websiteConfigStatus === "failed") {
+      return (
+        <div className="lounge-page lounge-page--redirect" role="alert">
+          <p>Could not load venue information for {websiteDomain}.</p>
+          <p>{websiteConfigError}</p>
+          <button type="button" onClick={() => setWebsiteConfigRetry((attempt) => attempt + 1)}>
+            Try again
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="lounge-page lounge-page--redirect" role="status" aria-live="polite">
         <p className="bg-loading">Opening checkout...</p>
@@ -1040,13 +1069,28 @@ function AppContent({ onVenueChange }) {
   }
 
   if (path === "/free-wifi") {
+    if (websiteConfigStatus === "failed") {
+      return (
+        <div className="lounge-page lounge-page--redirect" role="alert">
+          <p>Could not load venue information for {websiteDomain}.</p>
+          <p>{websiteConfigError}</p>
+          <button type="button" onClick={() => setWebsiteConfigRetry((attempt) => attempt + 1)}>
+            Try again
+          </button>
+        </div>
+      );
+    }
     if (isCustomerAuthLoading || !signedInCustomer) {
       return (
         <div className="lounge-page lounge-page--redirect" role="status" aria-live="polite">
           <p className="bg-loading">
-            {isCustomerAuthLoading ? "Checking your account..." : "Opening checkout sign in..."}
+            {websiteConfigStatus !== "succeeded"
+              ? "Loading venue..."
+              : isCustomerAuthLoading
+                ? "Checking your account..."
+                : "Opening checkout sign in..."}
           </p>
-          {!isCustomerAuthLoading && (
+          {websiteConfigStatus === "succeeded" && !isCustomerAuthLoading && (
             <a className="offer-sheet__cta" href={loginCheckoutUrl}>
               Continue to sign in
             </a>
@@ -1108,6 +1152,10 @@ function AppContent({ onVenueChange }) {
         tableLocked={Boolean(
           (requestContext.tableId || requestContext.tableNumber) && isQrEntry(location.search),
         )}
+        restaurantEntry={
+          isRestaurantTableEntry(location.search, qrContext) &&
+          !diningSessionEnded
+        }
         tables={customerPortal.tables}
         tableStatus={customerPortal.tableStatus}
         tableError={customerPortal.tableError}
@@ -1125,18 +1173,36 @@ function AppContent({ onVenueChange }) {
           const requestTypes = reservationDetails.requestTypes || [];
           if (!requestTypes.length) throw new Error("Select at least one service before submitting.");
 
-          await createWaiterRequest({
-            companyId,
-            branchId,
-            tableId,
-            requestTypeIds: requestTypes.map(({ id }) => id),
-            note: specialRequest,
-            customerId: profile.customerId || "",
-            customerName: profile.name || profile.guestName || "",
-            countryCode: profile.countryCode || websiteInfo?.countryCode || "",
-            mobile: profile.mobile || "",
-            email: profile.email || "",
-          }, { customerToken: customerPortal.token });
+          let customerId =
+            customerPortal.customer?.customerId ||
+            profile.customerId ||
+            "";
+          if (!customerId) {
+            customerId = await fetchGuestCustomer({
+              companyId,
+              deviceId,
+            });
+          }
+
+          await dispatch(submitReservation({
+            payload: {
+              companyId,
+              branchId,
+              customerId,
+              guestCount: 1,
+              reservationDateTime: new Date().toISOString().replace(/\.\d{3}Z$/, ""),
+              reservationTitle: null,
+              tableId,
+              specialRequest,
+              extraDetails: {
+                requestType: "CALL_WAITER",
+                id: requestTypes[0]?.id || "",
+                name: requestTypes.map(({ name }) => name).join(", "),
+              },
+            },
+            tableSessionId: requestContext.tableSessionId,
+            deviceId,
+          })).unwrap();
         }}
       />
     );

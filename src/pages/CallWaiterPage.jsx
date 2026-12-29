@@ -38,6 +38,7 @@ export default function CallWaiterPage({
   tables = [],
   tableStatus = "idle",
   tableError = "",
+  restaurantEntry = false,
   onTableChange,
   onContinue,
 }) {
@@ -53,6 +54,11 @@ export default function CallWaiterPage({
   const venueName = siteName || "DESIRE";
 
   useEffect(() => {
+    if (!restaurantEntry) {
+      setTypesStatus("failed");
+      setTypesError("Call Waiter is available only while you are at a restaurant table.");
+      return undefined;
+    }
     if (!companyId || !branchId) {
       setTypesStatus("failed");
       setTypesError("Venue details are missing. Please reopen this page from your table QR code.");
@@ -75,7 +81,7 @@ export default function CallWaiterPage({
       });
 
     return () => controller.abort();
-  }, [companyId, branchId, typesRetry]);
+  }, [companyId, branchId, restaurantEntry, typesRetry]);
 
   const toggleRequestType = (id) => {
     setSelectedIds((current) =>
@@ -86,6 +92,10 @@ export default function CallWaiterPage({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (!restaurantEntry) {
+      setSubmitError("Call Waiter is available only while you are at a restaurant table.");
+      return;
+    }
     if (isCheckingCustomer) {
       setSubmitError("Please wait while we verify your guest details.");
       return;

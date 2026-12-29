@@ -192,7 +192,12 @@ export default function ExclusiveOffersPage({
   }, []);
   
   const context = getContext(location.search, qrContext, websiteInfo);
-  const websiteHomeUrl = getDomainUrl(websiteInfo, "WEBSITE", URLS.website.home);
+  const websiteHomeUrl = getDomainUrl(
+    websiteInfo,
+    "WEBSITE",
+    URLS.website.home,
+    URLS.environment,
+  );
   const getWebsiteUrl = (fallbackUrl) => {
     const route = new URL(fallbackUrl);
     return `${websiteHomeUrl}${route.pathname}${route.search}${route.hash}`;
@@ -203,6 +208,7 @@ export default function ExclusiveOffersPage({
     liveSportsUrl: getWebsiteUrl(URLS.website.liveSports),
     eventsUrl: getWebsiteUrl(URLS.website.events),
     reserveUrl: getWebsiteUrl(URLS.website.reserve),
+    websiteInfo,
   });
 
   const handleNavigation = (event, href) => {

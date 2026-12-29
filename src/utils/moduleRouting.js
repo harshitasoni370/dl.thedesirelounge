@@ -95,7 +95,30 @@ export function isLoyaltyRewardsModuleName(value) {
 }
 
 export function isMenuModuleName(value) {
-  return ["menu", "menus"].includes(normalizeName(value));
+  return /\bmenus?\b/.test(normalizeName(value));
+}
+
+export function isLiveSportsModuleName(value) {
+  const name = normalizeName(value);
+  return /\blive\b/.test(name) && /\bsports?\b/.test(name);
+}
+
+export function isEventsModuleName(value) {
+  const name = normalizeName(value);
+  return /\bevents?\b/.test(name) &&
+    !/\b(corporate|birthday|anniversary|private)\b/.test(name);
+}
+
+export function isReservationModuleName(value) {
+  const name = normalizeName(value);
+  return (
+    (/\b(reserve|reservations?|bookings?)\b/.test(name) && /\b(table|dining)\b/.test(name)) ||
+    /\bbook\b.*\btable\b/.test(name)
+  );
+}
+
+export function isCateringModuleName(value) {
+  return /\bcatering\b/.test(normalizeName(value));
 }
 
 export function getPrivateExperienceOption(value) {
@@ -132,14 +155,99 @@ export function buildPrivateExperienceCheckoutHref(
 }
 
 export function getStaticModulePath(moduleName) {
-  return STATIC_MODULE_PATHS[normalizeName(moduleName)] || "";
+  const name = normalizeName(moduleName);
+  const exactPath = STATIC_MODULE_PATHS[name];
+  if (exactPath) return exactPath;
+
+  if (/\bplay\s*stations?\b/.test(name)) return "/playstation";
+  if (/\bboard games?\b/.test(name)) return "/board-games";
+  if (
+    /\b(moment|moments)\b/.test(name) &&
+    /\b(make|create|design|your|custom|personalized|personalised)\b/.test(name)
+  ) {
+    return "/make-it-your-moment";
+  }
+  if (/\bwi\s*fi\b/.test(name)) return "/free-wifi";
+  if (
+    /\b(birthday|anniversary)\b/.test(name) &&
+    /\b(package|packages|booking|bookings|experience|experiences|celebration|celebrations|event|events)\b/.test(name)
+  ) {
+    return "/birthday-celebrations";
+  }
+  if (/\bcorporate\b/.test(name)) return "/corporate-bookings";
+  if (/\bexclusive\b/.test(name) && /\boffers?\b/.test(name)) return "/exclusive-offers";
+  if (/\b(loyalty|rewards?)\b/.test(name)) return "/loyalty-program";
+  if (/\b(privilege|membership)\b/.test(name)) return "/privilege-membership";
+  if (/\bsunday\b/.test(name) && /\bbrunch\b/.test(name)) return "/sunday-brunch";
+  return "";
+}
+
+export function isBirthdayPackageModule(module) {
+  const name = normalizeName(module?.moduleName);
+  const type = normalizeName(module?.moduleType);
+  const isBirthdayRelated = /\b(birthday|celebration|anniversary)\b/.test(name);
+  const isPackageModule = type.includes("package");
+  const hasPackageLabel =
+    /\b(package|packages|booking|bookings|experience|experiences|event|events|celebration|celebrations)\b/.test(name);
+
+  return isBirthdayRelated && (isPackageModule || hasPackageLabel);
+}
+
+export function isCorporateBookingModule(module) {
+  return /\bcorporate\b/.test(normalizeName(module?.moduleName));
+}
+
+export function getBirthdayPackageModuleId(headers = []) {
+  for (const header of headers) {
+    for (const module of Array.isArray(header?.modules) ? header.modules : []) {
+      if (
+        module.status?.toUpperCase() === "ACTIVE" &&
+        isBirthdayPackageModule(module) &&
+        module.uidModuleId
+      ) {
+        return module.uidModuleId;
+      }
+    }
+  }
+  return "";
+}
+
+export function getCorporateBookingModuleId(headers = []) {
+  return getModuleIdByStaticPath(headers, "/corporate-bookings");
+}
+
+export function getModuleIdByStaticPath(headers = [], path = "") {
+  if (!Array.isArray(headers)) return "";
+  for (const header of headers) {
+    for (const module of Array.isArray(header?.modules) ? header.modules : []) {
+      if (
+        module.status?.toUpperCase() === "ACTIVE" &&
+        getStaticModulePathForModule(module) === path &&
+        module.uidModuleId
+      ) {
+        return module.uidModuleId;
+      }
+    }
+  }
+  return "";
+}
+
+export function getStaticModulePathForModule(module) {
+  return (
+    getStaticModulePath(module?.moduleName) ||
+    (isBirthdayPackageModule(module)
+      ? "/birthday-celebrations"
+      : isCorporateBookingModule(module)
+        ? "/corporate-bookings"
+        : "")
+  );
 }
 
 export function buildModulePageHref(module, search = "") {
   const moduleName = String(module?.moduleName || "").trim();
   const moduleId = String(module?.uidModuleId || "").trim();
   const contentType = getModuleContentType(module?.moduleType);
-  const staticPath = getStaticModulePath(moduleName);
+  const staticPath = getStaticModulePathForModule(module);
   const pathname =
     staticPath || `/module/${contentType}/${slugify(moduleName || moduleId)}`;
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);

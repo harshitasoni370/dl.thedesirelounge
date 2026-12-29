@@ -12,3 +12,12 @@ export function isSocialHeader(header) {
   )}`;
   return /\b(?:social|connect(?:ed|ion)?)\b/.test(identity);
 }
+
+export function getSocialConnectModules(headers = []) {
+  const socialConnectHeader = headers.find(
+    (header) =>
+      String(header.headerCode || "").toUpperCase() === "SOCIAL_CONNECT" &&
+      String(header.status || "").toUpperCase() === "ACTIVE",
+  );
+  return (Array.isArray(socialConnectHeader?.modules) ? socialConnectHeader.modules : []);
+}

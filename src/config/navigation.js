@@ -1,9 +1,15 @@
 import { URLS } from "./urls";
 import {
   buildModulePageHref,
-  getStaticModulePath,
+  getStaticModulePathForModule,
   isLoyaltyRewardsModuleName,
+  isMenuModuleName,
+  isLiveSportsModuleName,
+  isEventsModuleName,
+  isReservationModuleName,
+  isCateringModuleName,
 } from "../utils/moduleRouting";
+import { resolveNavigationUrl } from "../utils/domainUrls";
 
 export function getLoungeNavigation({
   menuAppUrl = URLS.app.menuApp,
@@ -12,6 +18,8 @@ export function getLoungeNavigation({
   eventsUrl = URLS.website.events,
   reserveUrl = URLS.website.reserve,
   headerModules = [],
+  websiteInfo,
+  environment = URLS.environment,
   search = "",
 } = {}) {
   const primaryNavigation = headerModules.find(
@@ -39,6 +47,24 @@ export function getLoungeNavigation({
     "reserve a table",
     "website",
   ]);
+  const getDynamicModuleHref = (module) => {
+    if (isMenuModuleName(module.moduleName) && !module.url) {
+      return `${menuAppUrl.replace(/\/+$/, "")}/categories`;
+    }
+    if (getStaticModulePathForModule(module)) {
+      return buildModulePageHref(module, search);
+    }
+    if (isLiveSportsModuleName(module.moduleName)) return liveSportsUrl;
+    if (isEventsModuleName(module.moduleName)) return eventsUrl;
+    if (isReservationModuleName(module.moduleName)) return reserveUrl;
+    if (module.url) {
+      return resolveNavigationUrl(module.url, websiteInfo, environment);
+    }
+    if (isCateringModuleName(module.moduleName)) {
+      return `${websiteHomeUrl.replace(/\/+$/, "")}/catering`;
+    }
+    return buildModulePageHref(module, search);
+  };
   const dynamicLinks = (Array.isArray(primaryNavigation?.modules) ? primaryNavigation.modules : [])
     .filter(
       (module) =>
@@ -50,12 +76,7 @@ export function getLoungeNavigation({
     .map((module) => ({
       label: module.moduleName.trim(),
       direct: Boolean(module.url),
-      href: getStaticModulePath(module.moduleName) === "/birthday-celebrations"
-        ? buildModulePageHref(module, search)
-        : module.url ||
-          (module.moduleName.trim().toLowerCase() === "catering"
-          ? `${websiteHomeUrl.replace(/\/+$/, "")}/catering`
-          : buildModulePageHref(module, search)),
+      href: getDynamicModuleHref(module),
     }));
 
   return {
